@@ -8,6 +8,7 @@ using SuperNewRoles.Patches;
 using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Ability;
 using SuperNewRoles.Roles.Impostor;
+using SuperNewRoles.Roles.Neutral;
 
 namespace SuperNewRoles.Mode;
 
@@ -36,8 +37,9 @@ public static class SHRPlayerOptions
                 || string.IsNullOrEmpty(version));
 
     public static float KillCooldown(ExPlayerControl player)
-        => player.Role == RoleId.Chief ? SHRCrewRoleAbility.Cooldown(player.Role)
-            : player.Role == RoleId.Rocket ? 0.001f
+        => SHRCrewActionAbility.UsesGiftKill(player.Role) ? player.GetAbility<SantaAbility>()?.GiftCooldown ?? 0f
+            : player.Role == RoleId.Chief ? SHRCrewRoleAbility.Cooldown(player.Role)
+            : player.Role == RoleId.Rocket ? player.GetAbility<SHRRocketAbility>()?.Remaining ?? Rocket.RocketInitialGrabCooldown
             : player.Role == RoleId.DoubleKiller ? DoubleKiller.DoubleKillerMainKillCooldown
             : player.Role == RoleId.DarkKiller ? DarkKillerCooldown(ModHelpers.IsElectrical(),
                 GameManager.Instance.LogicOptions.currentGameOptions.GetFloat(FloatOptionNames.KillCooldown), DarkKiller.DarkKillerKillCoolTime)
@@ -51,13 +53,23 @@ public static class SHRPlayerOptions
 
     public static float AbilityCooldown(ExPlayerControl player) => player.Role switch
     {
-        RoleId.EvilHacker => player.GetAbility<SHREvilHackerAbility>()?.Remaining ?? EvilHacker.EvilHackerCreateMadmateCooldown,
+        RoleId.EvilHacker => SHREvilHackerAbility.AdminCooldown,
         RoleId.Pusher => player.GetAbility<SHRPusherAbility>()?.Remaining ?? Pusher.PusherCooldown,
-        RoleId.Rocket => player.GetAbility<SHRRocketAbility>()?.Remaining ?? Rocket.RocketInitialGrabCooldown,
-        RoleId.Banshee => player.GetAbility<SHRBansheeAbility>()?.Remaining ?? Banshee.BansheeReleaseCooldown,
+        RoleId.Rocket => 0.001f,
+        RoleId.Banshee => player.GetAbility<SHRBansheeAbility>()?.Remaining ?? Banshee.BansheeWhisperCooldown,
         RoleId.Conjurer => player.GetAbility<SHRConjurerAbility>()?.Remaining ?? Conjurer.ConjurerBeaconCooldown,
+        RoleId.BlackHatHacker => player.GetAbility<BlackHatHackerAbility>()?.SHRHackRemaining ?? 0f,
+        RoleId.ShermansServant => player.GetAbility<SHRShamanAbility>()?.SuicideRemaining ?? OrientalShaman.ShermansServantSuicideCooldown,
+        RoleId.WaveCannonJackal => player.GetAbility<WaveCannonAbility>()?.SHRController?.InputCooldown ?? WaveCannonJackal.WaveCannonJackalCooldown,
+        RoleId.MadRaccoon => player.GetAbility<SHRMadRaccoonAbility>() is { Active: false } raccoon ? raccoon.Remaining
+            : SuperNewRoles.Roles.Madmates.MadRaccoon.MadRaccoonShapeshiftCooldown,
+        RoleId.Squid => player.GetAbility<SHRSquidAbility>()?.Remaining ?? SuperNewRoles.Roles.Crewmate.Squid.SquidCoolTime,
+        RoleId.VentTrapper => player.GetAbility<SHRVentTrapperAbility>()?.Remaining ?? SuperNewRoles.Roles.CrewMate.VentTrapper.VentTrapperCoolTime,
+        RoleId.JumpDancer => player.GetAbility<SHRJumpDancerAbility>()?.Remaining ?? SuperNewRoles.Roles.Crewmate.JumpDancer.JumpDancerCoolTime,
+        RoleId.Psychometrist => player.GetAbility<SHRPsychometristAbility>()?.Remaining ?? SuperNewRoles.Roles.Crewmate.Psychometrist.PsychometristCoolTime,
+        _ when SHRNeutralActionAbility.Supports(player.Role) => player.GetAbility<SHRNeutralActionAbility>()?.Remaining ?? 0f,
         _ when SHRCrewActionAbility.Supports(player.Role) => player.GetAbility<SHRCrewActionAbility>()?.Remaining ?? 0f,
-        _ when SHRCrewBoostAbility.Supports(player.Role) => player.GetAbility<SHRCrewBoostAbility>()?.Remaining ?? 0f,
+        _ when SHRCrewBoostAbility.Supports(player.Role) => player.GetAbility<SHRCrewBoostAbility>()?.InputCooldown ?? 0f,
         _ when SHRCrewRoleAbility.Supports(player.Role) => player.GetAbility<SHRCrewRoleAbility>()?.RemainingCooldown
             ?? SHRCrewRoleAbility.Cooldown(player.Role),
         _ when SHRBatchRoleAbility.Supports(player.Role) => player.GetAbility<SHRBatchRoleAbility>()?.RemainingCooldown
@@ -65,7 +77,7 @@ public static class SHRPlayerOptions
         RoleId.Jackal => player.GetAbility<JackalAbility>()?.JackData.SidekickCooldown ?? 0f,
         RoleId.SelfBomber => SelfBomber.SelfBomberCooldown,
         RoleId.Samurai => Samurai.SamuraiKillCooldown,
-        RoleId.WaveCannon => WaveCannon.WaveCannonCooldown,
+        RoleId.WaveCannon => player.GetAbility<WaveCannonAbility>()?.SHRController?.InputCooldown ?? WaveCannon.WaveCannonCooldown,
         RoleId.SerialKiller => player.GetAbility<SuicideTimerAbility>()?.NativeCooldown ?? 0f,
         RoleId.SideKiller => SideKiller.SideKillerKillCooldown,
         RoleId.Penguin => player.GetAbility<PenguinAbility>()?.SHRAbilityCooldown ?? Penguin.PenguinCooldown,
@@ -90,9 +102,27 @@ public static class SHRPlayerOptions
         var options = factory.FromBytes(factory.ToBytes(manager.LogicOptions.currentGameOptions,
             AprilFoolsMode.IsAprilFoolsModeToggledOn));
         ExPlayerControl ex = player;
+        if (SHRNeutralRoleAbility.Supports(ex.Role) && (SHRNeutralRoleAbility.VentEnabled(ex.Role) || ex.Role is RoleId.SchrodingersCat or RoleId.Safecracker && ex.CanUseVent()))
+        {
+            options.SetFloat(FloatOptionNames.EngineerCooldown, 0.001f);
+            options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, 0f);
+        }
+        if (ex.Role == RoleId.OrientalShaman && ex.GetAbility<OrientalShamanAbility>() is { } shaman)
+        {
+            options.SetFloat(FloatOptionNames.EngineerCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? shaman.Data.ventCooldown));
+            options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, UnityEngine.Mathf.Max(0.001f, shaman.Data.ventDuration));
+        }
+        if (ex.Role == RoleId.ShermansServant)
+        {
+            options.SetFloat(FloatOptionNames.EngineerCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
+            options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, 0f);
+        }
         if (SHRBalancerVotes.NativeVotingTime is { } votingTime) options.SetInt(Int32OptionNames.VotingTime, votingTime);
+        if (SHRBalancerVotes.NativeDiscussionTime is { } discussionTime) options.SetInt(Int32OptionNames.DiscussionTime, discussionTime);
         if (ex.GetAbility<KnowVoteAbility>() is { } vote) options.SetBool(BoolOptionNames.AnonymousVotes, vote.IsAnonymousVotes());
-        if (SHRCrewRoleAbility.HasCrewImpostorControls(ex.Role) && ShipStatus.Instance != null)
+        if ((SHRCrewRoleAbility.HasCrewImpostorControls(ex.Role) || (SHRNeutralRoleAbility.UsesImpostorControls(ex.Role) || SHRCatSupport.UsesImpostorControls(ex)
+            || SHRHackerMadmateAbility.HasImpostorControls(ex.Role)
+            || ex.GetAbility<SHRSafecrackerAbility>()?.UsesImpostorControls == true) && !ex.HasImpostorVision()) && ShipStatus.Instance != null)
         {
             float radius = UnityEngine.Mathf.Lerp(ShipStatus.Instance.MinLightRadius, ShipStatus.Instance.MaxLightRadius,
                 SHRMadKillerSupport.LightFraction());
@@ -104,9 +134,14 @@ public static class SHRPlayerOptions
             options.SetFloat(FloatOptionNames.EngineerCooldown, 0.001f);
             options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, 0f);
         }
-        if (ex.Role == RoleId.ToiletFan || SHRCrewBoostAbility.UsesEngineer(ex.Role) || SHRCrewActionAbility.UsesEngineer(ex.Role))
+        if (ex.Role is RoleId.ToiletFan or RoleId.Squid or RoleId.JumpDancer || SHRCrewBoostAbility.UsesEngineer(ex.Role) || SHRCrewActionAbility.UsesEngineer(ex.Role))
         {
             options.SetFloat(FloatOptionNames.EngineerCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
+            options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, 0f);
+        }
+        if (ex.Role == RoleId.VentTrapper)
+        {
+            options.SetFloat(FloatOptionNames.EngineerCooldown, ex.CanUseVent() ? 0.001f : UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
             options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, 0f);
         }
         if (ex.Role == RoleId.VampireDependent && Vampire.VampireDependentHasReverseVision && ShipStatus.Instance != null)
@@ -141,7 +176,18 @@ public static class SHRPlayerOptions
             options.SetFloat(FloatOptionNames.EngineerCooldown, 0.001f);
             options.SetFloat(FloatOptionNames.EngineerInVentMaxTime, 0f);
         }
+        if (SHRNeutralRoleAbility.Supports(ex.Role) && !SHRNeutralRoleAbility.UsesImpostorControls(ex.Role) && !SHRCatSupport.UsesImpostorControls(ex)
+            && ex.GetAbility<SHRSafecrackerAbility>()?.UsesImpostorControls != true
+            && ex.HasImpostorVision() && ShipStatus.Instance != null)
+            options.SetFloat(FloatOptionNames.CrewLightMod, SHRHackerMadmateAbility.CrewVision(true,
+                options.GetFloat(FloatOptionNames.CrewLightMod), options.GetFloat(FloatOptionNames.ImpostorLightMod),
+                ShipStatus.Instance.MinLightRadius, ShipStatus.Instance.MaxLightRadius, SHRMadKillerSupport.LightFraction()));
         if (ex.GetAbility<WaveCannonAbility>()?.SHRController?.Busy == true) playerSpeed = 0.0001f;
+        if (ex.GetAbility<SHRVentTrapperAbility>()?.Planting == true) playerSpeed = 0.0001f;
+        if (ex.GetAbility<SHRPsychometristAbility>()?.FreezesMovement == true) playerSpeed = 0.0001f;
+        if (ex.GetAbility<BulletAbility>()?.SHRLoaded == true) playerSpeed = 0.0001f;
+        if (ex.GetAbility<SHRSquidAbility>() is { Boosting: true } squid)
+            playerSpeed = options.GetFloat(FloatOptionNames.PlayerSpeedMod) * squid.SpeedMultiplier;
         if (ex.GetAbility<SHRCrewBoostAbility>()?.Active == true)
         {
             if (ex.Role is RoleId.SpeedBooster or RoleId.EvilSpeedBooster)
@@ -153,30 +199,44 @@ public static class SHRPlayerOptions
                     SuperNewRoles.Roles.Crewmate.Lighter.LighterRadius, ShipStatus.Instance.MinLightRadius,
                     ShipStatus.Instance.MaxLightRadius, SHRMadKillerSupport.LightFraction()));
         }
-        if (PenguinAbility.IsDragged(ex) || SHRNunPlatform.IsPassenger(ex) || SHRFlightSync.IsFlying(ex)
-            || ex.GetAbility<SHREvilHackerAbility>()?.FreezesMovement == true) playerSpeed = 0.0001f;
+        if (PenguinAbility.IsDragged(ex) || SHRRocketFlight.IsFlying(ex) || SHRNunPlatform.IsPassenger(ex) || SHRFlightSync.IsFlying(ex)
+            || ex.GetAbility<SHREvilHackerAbility>()?.FreezesMovement == true || ex.GetAbility<SHRBlackHatHackerAbility>()?.FreezesMovement == true) playerSpeed = 0.0001f;
         if (playerSpeed.HasValue) options.SetFloat(FloatOptionNames.PlayerSpeedMod, playerSpeed.Value);
+        if (SHRVentTrapEffects.IsStunned(player)) options.SetFloat(FloatOptionNames.PlayerSpeedMod, 0.0001f);
+        if (SHRJumpDancerAbility.IsJumping(player)) options.SetFloat(FloatOptionNames.PlayerSpeedMod, 0.0001f);
         float clergyVision = SHRClergyVision.ForPlayer(ex);
         if (clergyVision != 1f)
         {
             options.SetFloat(FloatOptionNames.CrewLightMod, options.GetFloat(FloatOptionNames.CrewLightMod) * clergyVision);
             options.SetFloat(FloatOptionNames.ImpostorLightMod, options.GetFloat(FloatOptionNames.ImpostorLightMod) * clergyVision);
         }
-        float kill = UnityEngine.Mathf.Max(0.001f, killCooldown ?? KillCooldown(ex));
+        if (ex.IsAlive() && SuperNewRoles.Roles.Crewmate.SquidSharedState.IsObstructed(ex) && ShipStatus.Instance != null)
+        {
+            float vision = SuperNewRoles.Roles.Crewmate.Squid.SquidDownVision;
+            options.SetFloat(FloatOptionNames.ImpostorLightMod, vision);
+            options.SetFloat(FloatOptionNames.CrewLightMod, SHRCrewBoostAbility.LighterCrewVision(vision,
+                ShipStatus.Instance.MinLightRadius, ShipStatus.Instance.MaxLightRadius, SHRMadKillerSupport.LightFraction()));
+        }
+        float kill = UnityEngine.Mathf.Max(0.001f, ex.GetAbility<SHRBansheeAbility>()?.KillInputRemaining ?? killCooldown ?? KillCooldown(ex));
         options.SetFloat(FloatOptionNames.KillCooldown, resetKill ? kill * 2f : kill);
-        if (SHRBatchRoleAbility.HasPhantom(ex.Role) || ex.Role is RoleId.Doorr or RoleId.EvilSpeedBooster or RoleId.EvilScientist or RoleId.Rocket or RoleId.Pusher or RoleId.Nun)
+        if (SHRNeutralActionAbility.Supports(ex.Role) || SHRBatchRoleAbility.HasPhantom(ex.Role) || ex.Role is RoleId.Banshee or RoleId.Conjurer or RoleId.Doorr or RoleId.WellBehaver or RoleId.EvilScientist or RoleId.NiceScientist or RoleId.Rocket or RoleId.Pusher or RoleId.Nun or RoleId.EvilHacker or RoleId.BlackHatHacker or RoleId.WaveCannonJackal)
             options.SetFloat(FloatOptionNames.PhantomCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
         if (ex.Role == RoleId.ShiftActor)
         {
             options.SetFloat(FloatOptionNames.ShapeshifterCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
             options.SetFloat(FloatOptionNames.ShapeshifterDuration, ShiftActor.ShiftActorDuration);
         }
-        if (ex.Role is RoleId.Conjurer or RoleId.Banshee or RoleId.EvilHacker)
+        if (ex.Role is RoleId.EvilSpeedBooster)
             options.SetFloat(FloatOptionNames.ShapeshifterCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
         if (ex.Role == RoleId.Doppelganger)
         {
             options.SetFloat(FloatOptionNames.ShapeshifterCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
             options.SetFloat(FloatOptionNames.ShapeshifterDuration, Doppelganger.DoppelgangerDurationTime);
+        }
+        if (ex.Role == RoleId.MadRaccoon)
+        {
+            options.SetFloat(FloatOptionNames.ShapeshifterCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
+            options.SetFloat(FloatOptionNames.ShapeshifterDuration, SuperNewRoles.Roles.Madmates.MadRaccoon.MadRaccoonShapeshiftDuration);
         }
         if (ex.Role is RoleId.Jackal or RoleId.SelfBomber or RoleId.Samurai or RoleId.WaveCannon or RoleId.SideKiller or RoleId.Penguin or RoleId.SuicideWisher or RoleId.Camouflager)
             options.SetFloat(FloatOptionNames.PhantomCooldown, UnityEngine.Mathf.Max(0.001f, abilityCooldown ?? AbilityCooldown(ex)));
@@ -212,6 +272,8 @@ public static class SHRPlayerOptions
             {
                 options.SetFloat(FloatOptionNames.KillCooldown, UnityEngine.Mathf.Max(0.001f, KillCooldown(ex)));
                 options.SetFloat(FloatOptionNames.ProtectionDurationSeconds, protectionDuration);
+                if (ex.Role == RoleId.OrientalShaman && ex.GetAbility<OrientalShamanAbility>() is { } originalShaman)
+                    options.SetFloat(FloatOptionNames.EngineerCooldown, UnityEngine.Mathf.Max(0.001f, originalShaman.Data.ventCooldown));
                 WriteOptions();
             });
             writer.EndMessage();

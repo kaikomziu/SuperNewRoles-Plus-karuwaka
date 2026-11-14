@@ -1,5 +1,6 @@
 using System;
 using InnerNet;
+using System.Collections.Generic;
 using SuperNewRoles.CustomOptions.Categories;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
@@ -14,6 +15,7 @@ public sealed class SHRConjurerAbility : AbilityBase
 {
     private bool initialized;
     private float readyAt;
+    private readonly List<SHRBeaconDummy> markers = new();
     private ConjurerAbility Conjurer => Player.GetAbility<ConjurerAbility>();
     internal float Remaining => RemainingAt(Conjurer?.Count ?? 0, Time.unscaledTime, readyAt);
     internal static float RemainingAt(int count, float now, float readyAt) => count == 3 ? 0f : Math.Max(0f, readyAt - now);
@@ -31,7 +33,7 @@ public sealed class SHRConjurerAbility : AbilityBase
 
     public override void AttachToAlls()
     {
-        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Shapeshift | SHRAbilityTrigger.ShapeshiftSelf,
+        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Phantom,
             _ => Use(), CanUse), new AbilityParentAbility(this));
         SubscribeWithAbility(FixedUpdateEvent.Instance, Tick);
         SubscribeWithAbility(PreCalledMeetingEvent.Instance, _ => Reset());
@@ -48,6 +50,7 @@ public sealed class SHRConjurerAbility : AbilityBase
 
     private void Reset()
     {
+        ClearMarkers();
         if (Conjurer != null) Conjurer.Count = 0;
         readyAt = Time.unscaledTime + SHRKillRequests.InitialCooldown(Roles.Impostor.Conjurer.ConjurerBeaconCooldown, GameSettingOptions.InitialCooldown);
         SHRPlayerOptions.Send(Player.Player, abilityCooldown: Remaining, resetAbility: Player.IsAlive());
@@ -57,14 +60,29 @@ public sealed class SHRConjurerAbility : AbilityBase
     private void Use()
     {
         if (!CanUse()) return;
-        if (Conjurer.Count == 3) Conjurer.StartTriangle();
+        if (Conjurer.Count == 3)
+        {
+            Conjurer.StartTriangle();
+            ClearMarkers();
+        }
         else
         {
+            var marker = SHRBeaconDummy.Create(Player.Player, Player.transform.position);
+            if (marker == null) return;
+            markers.Add(marker);
             Conjurer.AddBeacon(Player.transform.position);
             readyAt = Time.unscaledTime + Conjurer.Data.ConjurerBeaconCooldown;
         }
         SHRRoleNameDisplay.Refresh();
     }
+
+    private void ClearMarkers()
+    {
+        foreach (var marker in markers) marker.Dispose();
+        markers.Clear();
+    }
+
+    public override void DetachToAlls() => ClearMarkers();
 
     private void Tick()
     {

@@ -90,6 +90,9 @@ class BalancerAbility : AbilityBase, IAbilityCount
     private bool isNoPlayerToExile = false;
     private bool isPlayerStatusHandled = false;
     private float shrVoteDeadline;
+    internal float SHRRemainingVoteTime => Mode.SHRBalancerVotes.Remaining(Time.unscaledTime, shrVoteDeadline);
+    internal PlayerControl SHRLeft => targetPlayerLeft;
+    internal PlayerControl SHRRight => targetPlayerRight;
 
     internal bool AcceptVoteSHR(byte target) => Mode.SHRBalancerVotes.AcceptVote(CurrentState == BalancerState.WaitVote,
         target, targetPlayerLeft.PlayerId, targetPlayerRight.PlayerId);
@@ -557,7 +560,9 @@ class BalancerAbility : AbilityBase, IAbilityCount
     {
         if (source.GetAbility(abilityId) is BalancerAbility ability)
         {
-            ability.StartAbility(source, player1, player2);
+            if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+                Mode.SHRBalancerMeeting.Begin(source, player1, player2, abilityId);
+            else ability.StartAbility(source, player1, player2);
         }
         else
         {
@@ -880,13 +885,13 @@ class BalancerAbility : AbilityBase, IAbilityCount
 
     private void TransitionToWaitVote()
     {
-        CurrentState = BalancerState.WaitVote;
         if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
         {
-            shrVoteDeadline = Time.unscaledTime + Balancer.BalancerVoteTime;
-            Mode.SHRBalancerVotes.SyncNativeTime(Balancer.BalancerVoteTime);
-            Mode.SHRBalancerVotes.Announce(targetPlayerLeft, targetPlayerRight, Balancer.BalancerVoteTime);
+            if (AmongUsClient.Instance.AmHost)
+                RpcBeginSHRVoting(Player, AbilityId, Mode.SHRBalancerVotes.BeginNativeVoting(Balancer.BalancerVoteTime));
+            else if (shrVoteDeadline <= 0f) return;
         }
+        CurrentState = BalancerState.WaitVote;
         SetActiveMeetingHud(true);
 
         // UI要素の配置
@@ -901,12 +906,21 @@ class BalancerAbility : AbilityBase, IAbilityCount
         rightPlayerArea.transform.localPosition = new(RIGHT_PLAYER_POS_X, PLAYER_POS_Y, PLAYER_POS_Z);
 
         // タイマー設定
-        MeetingHud.Instance.discussionTimer = GameOptionsManager.Instance.CurrentGameOptions.GetInt(Int32OptionNames.VotingTime) - Balancer.BalancerVoteTime;
+        MeetingHud.Instance.discussionTimer = GameOptionsManager.Instance.CurrentGameOptions.GetInt(Int32OptionNames.VotingTime)
+            - (Mode.ModeManager.IsMode(ModeId.SuperHostRoles) ? SHRRemainingVoteTime : Balancer.BalancerVoteTime);
         if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
             MeetingHud.Instance.discussionTimer += GameOptionsManager.Instance.CurrentGameOptions.GetInt(Int32OptionNames.DiscussionTime);
         MeetingHud.Instance.TimerText.gameObject.SetActive(true);
         MeetingHud.Instance.TimerText.transform.localPosition = new(2.05f, -2, -1);
         MeetingHud.Instance.ProceedButton.transform.localPosition = new(3.5f, -2, -1.05f);
+    }
+
+    [CustomRPC]
+    public static void RpcBeginSHRVoting(ExPlayerControl source, ulong abilityId, float remaining)
+    {
+        if (!Mode.ModeManager.IsMode(ModeId.SuperHostRoles) || MeetingHud.Instance == null
+            || source?.GetAbility(abilityId) is not BalancerAbility ability || BalancingAbility != ability) return;
+        ability.shrVoteDeadline = Time.unscaledTime + Mathf.Max(0f, remaining);
     }
 
     public void EndBalancing()

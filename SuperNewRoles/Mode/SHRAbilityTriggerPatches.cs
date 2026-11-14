@@ -5,6 +5,7 @@ using HarmonyLib;
 using Hazel;
 using InnerNet;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Ability;
 using UnityEngine;
 
@@ -22,11 +23,13 @@ public static class SHRAbilityTriggerPatches
     }
 
     internal static bool CanActivate(PlayerControl player, bool allowVentInput = false)
-        => IsHostMode && !SHRAntiBlackout.Active && AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Started
+        => IsHostMode && !SHRAntiBlackout.Active && !SHRBalancerMeeting.Active && AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Started
             && !AmongUsClient.Instance.IsGameOver && MeetingHud.Instance == null && ExileController.Instance == null
             && HudManager.Instance != null && !HudManager.Instance.IsIntroDisplayed
             && player != null && player.Data != null && !player.Data.IsDead && !player.Data.Disconnected
-            && !PenguinAbility.IsDragged(player) && !SHRNunPlatform.IsPassenger(player) && !SHRFlightSync.IsFlying(player)
+            && !SHRVentTrapEffects.IsStunned(player) && !SHRJumpDancerAbility.IsJumping(player)
+            && ((ExPlayerControl)player).GetAbility<SHRVentTrapperAbility>()?.Planting != true
+            && !PenguinAbility.IsDragged(player) && !SHRRocketFlight.IsFlying(player) && !SHRNunPlatform.IsPassenger(player) && !SHRFlightSync.IsFlying(player)
             && (allowVentInput || !player.inVent && !player.walkingToVent) && !player.onLadder && !player.inMovingPlat
             && !(ShipStatus.Instance?.TryCast<FungleShipStatus>()?.Zipline?.playerIdHands.ContainsKey(player.PlayerId) == true);
 
@@ -91,6 +94,7 @@ public static class SHRAbilityTriggerPatches
             return true;
         }
         if (((ExPlayerControl)player).GetAbility<SHRBatchRoleAbility>() is { } batch && batch.HandleShape(target)) return true;
+        if (((ExPlayerControl)player).GetAbility<SHRMadRaccoonAbility>() is { } raccoon) return raccoon.HandleShape(target);
         var source = GetShapeshiftTrigger(player.PlayerId == target.PlayerId);
         var ability = Find(player, source);
         if (ability == null) return false;
@@ -100,7 +104,7 @@ public static class SHRAbilityTriggerPatches
             || !ability.TryConsumeInput(Time.unscaledTime)) return true;
         Activate(player, ability, source, target);
         if (CanActivate(player))
-            SHRPlayerOptions.Send(player, abilityCooldown: ((ExPlayerControl)player).Role is Roles.RoleId.Conjurer or Roles.RoleId.Banshee or Roles.RoleId.EvilHacker
+            SHRPlayerOptions.Send(player, abilityCooldown: ((ExPlayerControl)player).Role is Roles.RoleId.EvilSpeedBooster
                 ? SHRPlayerOptions.AbilityCooldown(player) : ability.RemainingCooldown(Time.unscaledTime), resetAbility: true);
         return true;
     }
@@ -125,25 +129,86 @@ public static class SHRAbilityTriggerPatches
         var ability = Find(player, SHRAbilityTrigger.Phantom);
         Logger.Debug($"Phantom received player={player.PlayerId} handler={ability != null} allowed={CanActivate(player)}", "SHR.Controls");
         if (ability == null) return true;
-        if (!CanActivate(player) || !ability.TryConsumeInput(Time.unscaledTime)) return false;
-        Activate(player, ability, SHRAbilityTrigger.Phantom);
-        if (CanActivate(player))
+        if (!CanRecoverActionInput(player)) return false;
+        RunPhantomInput(() => CancelPhantomInput(player),
+            () => CanActivate(player) && ability.TryConsumeInput(Time.unscaledTime)
+                && Activate(player, ability, SHRAbilityTrigger.Phantom), accepted =>
         {
+            if (!CanRecoverActionInput(player)) return;
             ExPlayerControl exPlayer = player;
-            float remaining = exPlayer.GetAbility<PenguinAbility>() is { IsHolding: true } penguin
+            float remaining = exPlayer.GetAbility<WaveCannonAbility>()?.SHRController?.InputCooldown
+                ?? (exPlayer.GetAbility<PenguinAbility>() is { IsHolding: true } penguin
                 ? penguin.SHRAbilityCooldown : exPlayer.GetAbility<CamouflagerAbility>()?.SHRController?.RemainingCooldown
                     ?? exPlayer.GetAbility<SHRBatchRoleAbility>()?.RemainingCooldown
                     ?? exPlayer.GetAbility<SHRCrewActionAbility>()?.Remaining
+                    ?? exPlayer.GetAbility<SHRBansheeAbility>()?.Remaining
+                    ?? exPlayer.GetAbility<SHRConjurerAbility>()?.Remaining
+                    ?? exPlayer.GetAbility<SHRNeutralActionAbility>()?.Remaining
+                    ?? exPlayer.GetAbility<SHRBlackHatHackerAbility>()?.Remaining
                     ?? exPlayer.GetAbility<SHRCrewBoostAbility>()?.Remaining
                     ?? exPlayer.GetAbility<SHRRocketAbility>()?.Remaining
-                    ?? exPlayer.GetAbility<SHRPusherAbility>()?.Remaining ?? ability.RemainingCooldown(Time.unscaledTime);
-            ResetPhantomButton(player, remaining);
-        }
+                    ?? exPlayer.GetAbility<SHRPusherAbility>()?.Remaining ?? ability.RemainingCooldown(Time.unscaledTime));
+            ResetPhantomButton(player, remaining, rejected: !accepted);
+        });
         return false;
     }
 
-    private static void ResetPhantomButton(PlayerControl player, float remaining)
+    internal static void RunPhantomInput(Action cancel, Func<bool> activate, Action<bool> reset)
     {
+        bool accepted = false;
+        try
+        {
+            cancel();
+            accepted = activate();
+        }
+        finally { reset(accepted); }
+    }
+
+    internal static void WritePhantomCancellation(Action<RoleTypes> write)
+    {
+        write(RoleTypes.Impostor);
+        write(RoleTypes.Phantom);
+    }
+
+    private static void CancelPhantomInput(PlayerControl player)
+    {
+        var client = AmongUsClient.Instance;
+        if (player.AmOwner) return;
+        int id = client.GetClientIdFromCharacter(player);
+        if (id < 0) return;
+        var writer = MessageWriter.Get(SendOption.Reliable);
+        try
+        {
+            writer.StartMessage(Tags.GameDataTo);
+            writer.Write(client.GameId);
+            writer.WritePacked(id);
+            WritePhantomCancellation(role =>
+            {
+                writer.StartMessage((byte)AmongUs.InnerNet.GameDataMessages.GameDataTypes.RpcFlag);
+                writer.WritePacked(player.NetId);
+                writer.Write((byte)RpcCalls.SetRole);
+                new AmongUs.InnerNet.GameDataMessages.RpcSetRoleMessage(player.NetId, role, true).SerializeRpcValues(writer);
+                writer.EndMessage();
+            });
+            writer.EndMessage();
+            client.SendOrDisconnect(writer);
+            Logger.Debug($"Phantom input cancelled player={player.PlayerId}", "SHR.Controls");
+        }
+        finally { writer.Recycle(); }
+    }
+
+    internal static float PhantomResetCooldown(float remaining, bool rejected)
+        => rejected ? Math.Max(0.35f, remaining) : remaining;
+
+    private static bool CanRecoverActionInput(PlayerControl player)
+        => IsHostMode && !SHRAntiBlackout.Active && !SHRBalancerMeeting.Active
+            && player?.Data != null && !player.Data.IsDead && !player.Data.Disconnected
+            && AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Started && !AmongUsClient.Instance.IsGameOver
+            && MeetingHud.Instance == null && ExileController.Instance == null && HudManager.Instance?.IsIntroDisplayed == false;
+
+    private static void ResetPhantomButton(PlayerControl player, float remaining, bool rejected = false)
+    {
+        remaining = PhantomResetCooldown(remaining, rejected);
         if (player.AmOwner)
         {
             HudManager.Instance.AbilityButton.SetCoolDown(remaining, Mathf.Max(0.001f, remaining));
@@ -154,8 +219,10 @@ public static class SHRAbilityTriggerPatches
         ExPlayerControl exPlayer = player;
         bool completed = exPlayer.GetAbility<SHRTestRoleAbility>()?.PhantomAbilityCompleted == true
             || exPlayer.GetAbility<SHRBatchRoleAbility>()?.Exhausted == true;
+        RoleTypes controlRole = exPlayer.GetAbility<SHRNeutralActionAbility>()?.ControlRole
+            ?? (completed ? RoleTypes.Impostor : RoleTypes.Phantom);
         SHRPlayerOptions.Send(player, abilityCooldown: remaining,
-            killCooldown: SHRKillRequests.RemainingCooldown(player), resetAbility: !completed, resetKill: true,
-            controlRole: completed ? RoleTypes.Impostor : RoleTypes.Phantom);
+            killCooldown: SHRKillRequests.RemainingCooldown(player), resetAbility: controlRole == RoleTypes.Phantom, resetKill: true,
+            controlRole: controlRole == RoleTypes.Phantom ? null : controlRole);
     }
 }

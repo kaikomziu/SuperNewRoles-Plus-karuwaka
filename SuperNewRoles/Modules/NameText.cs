@@ -189,6 +189,8 @@ public static class NameText
             player.VoteArea.NameText.text = player.Player.Data.DefaultOutfit.PlayerName;
 
         SetPlayerNameColor(player, isRoleVisible);
+        if (!string.IsNullOrEmpty(Mode.SHRRocketNotice.Text))
+            player.cosmetics.nameText.text += "\n" + Mode.SHRRocketNotice.Text;
 
         UpdateVisible(player, hrg);
         NameTextUpdateEvent.Invoke(player, isRoleVisible);

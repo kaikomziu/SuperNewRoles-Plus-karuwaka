@@ -4,6 +4,8 @@ using System.Linq;
 using AmongUs.GameOptions;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
+using Hazel;
 using SuperNewRoles.Roles.Ability;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
@@ -94,6 +96,21 @@ public class SpelunkerAbility : AbilityBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
+        SubscribeEvents();
+    }
+
+    public override void AttachToAlls()
+    {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            SubscribeEvents();
+            SubscribeWithAbility(WrapUpEvent.Instance, _ => _deathPosition = null);
+        }
+    }
+
+    private void SubscribeEvents()
+    {
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
         SubscribeWithAbility(ExileEvent.Instance, OnExile);
         SubscribeWithAbility(UsePlatformEvent.Instance, OnUsePlatform);
@@ -102,7 +119,9 @@ public class SpelunkerAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started
+            || AmongUsClient.Instance.IsGameOver || SHRAntiBlackout.Active || Player.IsWaitingSpawn() || Player.Data.Disconnected)) return;
+        if (Player.IsDead()) return;
         if (FastDestroyableSingleton<HudManager>.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null) return;
 
         // ベント判定
@@ -110,29 +129,31 @@ public class SpelunkerAbility : AbilityBase
         {
             CheckVentDeath();
         }
+        if (Player.IsDead()) return;
 
         // コミュと停電の不安死
         if (Data.CommsDeathTime != -1)
         {
             CheckCommsDeath();
         }
+        if (Player.IsDead()) return;
         if (Data.PowerdownDeathTime != -1)
         {
             CheckPowerdownDeath();
         }
 
         // 転落死判定
-        if (_deathPosition != null && Vector2.Distance((Vector2)_deathPosition, ExPlayerControl.LocalPlayer.transform.position) < 0.5f)
+        if (_deathPosition != null && Vector2.Distance((Vector2)_deathPosition, Player.transform.position) < 0.5f)
         {
-            ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
-            FinalStatusManager.RpcSetFinalStatus(ExPlayerControl.LocalPlayer, FinalStatus.NunDeath);
+            Player.RpcCustomDeath(CustomDeathType.Suicide);
+            FinalStatusManager.RpcSetFinalStatus(Player, FinalStatus.NunDeath);
             _deathPosition = null;
         }
     }
 
     private void CheckVentDeath()
     {
-        Vector2 playerPos = ExPlayerControl.LocalPlayer.transform.position;
+        Vector2 playerPos = Player.transform.position;
         // 同じベント圏内なら全ベント走査しない。圏を完全に出るまで再抽選しない（重なりがあっても1回）。
         if (_isVentChecked && _checkedVent != null &&
             ModHelpers.IsPositionDistance(_checkedVent.transform.position, playerPos, _checkedVent.UsableDistance))
@@ -162,8 +183,8 @@ public class SpelunkerAbility : AbilityBase
                 _isVentChecked = true;
                 if (ModHelpers.IsSuccessChance(Data.VentDeathChance))
                 {
-                    ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
-                    FinalStatusManager.RpcSetFinalStatus(ExPlayerControl.LocalPlayer, FinalStatus.SpelunkerVentDeath);
+                    Player.RpcCustomDeath(CustomDeathType.Suicide);
+                    FinalStatusManager.RpcSetFinalStatus(Player, FinalStatus.SpelunkerVentDeath);
                 }
             }
             _checkedVent = currentVent;
@@ -182,8 +203,8 @@ public class SpelunkerAbility : AbilityBase
             _commsDeathTimer -= Time.fixedDeltaTime;
             if (_commsDeathTimer <= 0)
             {
-                ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
-                FinalStatusManager.RpcSetFinalStatus(ExPlayerControl.LocalPlayer, FinalStatus.SpelunkerCommsElecDeath);
+                Player.RpcCustomDeath(CustomDeathType.Suicide);
+                FinalStatusManager.RpcSetFinalStatus(Player, FinalStatus.SpelunkerCommsElecDeath);
             }
         }
         else
@@ -199,8 +220,8 @@ public class SpelunkerAbility : AbilityBase
             _powerdownDeathTimer -= Time.fixedDeltaTime;
             if (_powerdownDeathTimer <= 0)
             {
-                ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
-                FinalStatusManager.RpcSetFinalStatus(ExPlayerControl.LocalPlayer, FinalStatus.SpelunkerCommsElecDeath);
+                Player.RpcCustomDeath(CustomDeathType.Suicide);
+                FinalStatusManager.RpcSetFinalStatus(Player, FinalStatus.SpelunkerCommsElecDeath);
             }
         }
         else
@@ -216,7 +237,7 @@ public class SpelunkerAbility : AbilityBase
 
     private void OnUsePlatform(UsePlatformEventData data)
     {
-        if (data.player == ExPlayerControl.LocalPlayer)
+        if (data.player == Player)
         {
             OnMovingPlatformUsed(data.platform);
         }
@@ -224,7 +245,7 @@ public class SpelunkerAbility : AbilityBase
 
     private void OnDoorConsoleUse(DoorConsoleUseEventData data)
     {
-        if (data.player == ExPlayerControl.LocalPlayer)
+        if (data.player == Player)
         {
             OnDoorOpen();
         }
@@ -243,10 +264,35 @@ public class SpelunkerAbility : AbilityBase
     // ドア開放時の指挟み死
     public void OnDoorOpen()
     {
+        if (Player.IsDead() || ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true) return;
         if (ModHelpers.IsSuccessChance(Data.DoorOpenChance))
         {
-            ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
-            FinalStatusManager.RpcSetFinalStatus(ExPlayerControl.LocalPlayer, FinalStatus.SpelunkerOpenDoor);
+            Player.RpcCustomDeath(CustomDeathType.Suicide);
+            FinalStatusManager.RpcSetFinalStatus(Player, FinalStatus.SpelunkerOpenDoor);
+        }
+    }
+
+    [HarmonyPatch(typeof(DoorsSystemType), nameof(DoorsSystemType.UpdateSystem))]
+    public static class NativeDoorPatch
+    {
+        public static void Prefix(PlayerControl player, [HarmonyArgument(1)] MessageReader reader, out OpenableDoor __state)
+        {
+            __state = null;
+            if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || player?.Data == null
+                || player.Data.IsDead || ((ExPlayerControl)player).GetAbility<SpelunkerAbility>() == null) return;
+            var copy = MessageReader.Get(reader);
+            byte amount;
+            try { amount = copy.ReadByte(); }
+            finally { copy.Recycle(); }
+            if ((amount & 192) != 64) return;
+            int index = amount & 31;
+            var doors = ShipStatus.Instance?.AllDoors;
+            if (doors != null && index < doors.Length && doors[index]?.IsOpen == false) __state = doors[index];
+        }
+
+        public static void Postfix(PlayerControl player, OpenableDoor __state)
+        {
+            if (__state?.IsOpen == true) ((ExPlayerControl)player).GetAbility<SpelunkerAbility>()?.OnDoorOpen();
         }
     }
 }

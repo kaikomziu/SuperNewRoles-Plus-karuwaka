@@ -7,6 +7,7 @@ public class CanUseEmergencyButtonAbility : AbilityBase
 {
     private Func<bool> _canUseMeetingButton;
     private Func<string> _cannotUseReason;
+    internal bool CanCallMeeting => _canUseMeetingButton?.Invoke() ?? true;
     public CanUseEmergencyButtonAbility(Func<bool> canUseMeetingButton, Func<string> cannotUseReason)
     {
         _canUseMeetingButton = canUseMeetingButton;

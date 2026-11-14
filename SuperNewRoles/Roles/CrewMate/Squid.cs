@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
@@ -153,6 +154,8 @@ public sealed class SquidVigilanceAbility : CustomButtonBase, IButtonEffect
 
     private void OnTryKill(TryKillEventData data)
     {
+        bool shr = SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles);
+        if (shr && AmongUsClient.Instance?.AmHost != true) return;
         if (!data.RefSuccess) return;
 
         if (SquidSharedState.IsNoKillActive(data.Killer))
@@ -164,10 +167,16 @@ public sealed class SquidVigilanceAbility : CustomButtonBase, IButtonEffect
         }
 
         if (data.RefTarget != Player) return;
-        if (!isEffectActive) return;
 
         // OverKillerは貫通（旧実装互換）
-        if (data.Killer.Role == RoleId.OverKiller) return;
+        if (!SuperNewRoles.Mode.SHRSquidAbility.GuardsAgainst(isEffectActive, data.Killer.Role)) return;
+
+        if (shr)
+        {
+            data.RefSuccess = false;
+            RpcSHRGuarded(this, data.Killer);
+            return;
+        }
 
         data.RefSuccess = false;
 
@@ -207,15 +216,44 @@ public sealed class SquidVigilanceAbility : CustomButtonBase, IButtonEffect
     }
 
     [CustomRPC]
-    private static void RpcSetVigilance(SquidVigilanceAbility ability, bool active)
+    internal static void RpcSetVigilance(SquidVigilanceAbility ability, bool active)
     {
         ability.isEffectActive = active;
         if (!active)
         {
             ability._boostActive = false;
             ability._boostRemaining = 0f;
+            if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles)) ability.Timer = ability.DefaultTimer;
             if (ability.actionButton != null)
                 ability.actionButton.cooldownTimerText.color = Palette.EnabledColor;
+        }
+        if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            ability.Player.GetAbility<SuperNewRoles.Mode.SHRSquidAbility>()?.VigilanceChanged(active);
+    }
+
+    [CustomRPC]
+    public static void RpcSHRGuarded(SquidVigilanceAbility ability, ExPlayerControl killer)
+    {
+        if (ability == null || killer?.Data == null) return;
+        ability.isEffectActive = false;
+        ability.Timer = ability.DefaultTimer;
+        ability._boostActive = true;
+        ability._boostRemaining = ability.Data.BoostSpeedDuration;
+        if (ability.actionButton != null) ability.actionButton.cooldownTimerText.color = Palette.EnabledColor;
+        SquidSharedState.ApplyKillerDebuff(killer.PlayerId, ability.Data.NoKillDuration, ability.Data.ObstructionDuration);
+        if (ability.Player.AmOwner) FlashHandler.ShowFlash(Color.white, 0.5f);
+        if (killer.AmOwner || ExPlayerControl.LocalPlayer?.IsDead() == true) ability.Player.Player.ShowFailedMurder();
+        if (killer.AmOwner)
+        {
+            killer.SetKillTimerUnchecked(ability.Data.NoKillDuration, ability.Data.NoKillDuration);
+            SquidInkOverlay.Show(ability.Data.DownVisionMultiplier, ability.Data.ObstructionDuration);
+            foreach (var button in killer.GetAbilities<CustomKillButtonAbility>())
+                button.Timer = Mathf.Max(button.Timer, ability.Data.NoKillDuration);
+        }
+        if (AmongUsClient.Instance?.AmHost == true && SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            ability.Player.GetAbility<SuperNewRoles.Mode.SHRSquidAbility>()?.GuardTriggered();
+            SuperNewRoles.Mode.SHRKillRequests.SetRemainingCooldown(killer.Player, ability.Data.NoKillDuration, ability.Player.Player);
         }
     }
 }
@@ -247,9 +285,13 @@ internal static class SquidSharedState
 
     private static void ClearRoundEffects()
     {
+        var affected = ObstructionRemaining.Keys.ToArray();
         NoKillRemaining.Clear();
         ObstructionRemaining.Clear();
         SquidInkOverlay.Clear();
+        if (AmongUsClient.Instance?.AmHost == true && SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+            foreach (byte id in affected)
+                if (ExPlayerControl.ById(id) is { } player) SuperNewRoles.Mode.SHRPlayerOptions.Send(player.Player);
     }
 
     public static void ApplyKillerDebuff(byte killerId, float noKillDuration, float obstructionDuration)
@@ -262,6 +304,9 @@ internal static class SquidSharedState
     {
         return killer != null && NoKillRemaining.TryGetValue(killer.PlayerId, out var t) && t > 0f;
     }
+
+    internal static bool IsObstructed(ExPlayerControl player)
+        => player != null && ObstructionRemaining.TryGetValue(player.PlayerId, out var remaining) && remaining > 0f;
 
     private static void OnFixedUpdate()
     {
@@ -280,7 +325,13 @@ internal static class SquidSharedState
         {
             byte key = ExpireKeys[i];
             remaining[key] -= Time.fixedDeltaTime;
-            if (remaining[key] <= 0f) remaining.Remove(key);
+            if (remaining[key] <= 0f)
+            {
+                remaining.Remove(key);
+                if (AmongUsClient.Instance?.AmHost == true && SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles)
+                    && ExPlayerControl.ById(key) is { } player)
+                    SuperNewRoles.Mode.SHRPlayerOptions.Send(player.Player);
+            }
         }
     }
 

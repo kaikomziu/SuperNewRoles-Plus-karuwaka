@@ -47,6 +47,11 @@ public class CustomTaskAbility : AbilityBase, IPrioritizedAbility
     {
         // ローカルプレイヤーでない場合は処理しない（各プレイヤーが自分自身のタスクのみを設定するようにする）
         if (player == null || (!player.AmOwner && !SuperNewRoles.Mode.SHRVanillaRpcRouter.CanAssignTasks(player))) return;
+        if (SuperNewRoles.Mode.SHRTaskPolicy.ExcludesTasks(player))
+        {
+            RpcUncheckedSetTasks(player, new System.Collections.Generic.List<byte>());
+            return;
+        }
 
         if (taskOptions != null && taskOptions.Total <= 0)
         {

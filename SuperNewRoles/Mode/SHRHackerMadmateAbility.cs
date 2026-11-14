@@ -15,9 +15,30 @@ public sealed class SHRHackerMadmateAbility : AbilityBase
 {
     private float nextUpdate;
     private MadmateAbility Madmate => Player.GetAbility<MadmateAbility>();
-    internal RoleTypes ControlRole => VentRole(Madmate?.MadData.CouldUseVent == true);
+    internal RoleTypes ControlRole => ControlRoleFor(Player.Role, Madmate?.MadData.CouldUseVent == true);
     internal bool KnowsImpostors { get; private set; }
     internal static RoleTypes VentRole(bool vent) => vent ? RoleTypes.Engineer : RoleTypes.Crewmate;
+    internal static bool HasImpostorControls(RoleId role) => role is RoleId.MadRaccoon or RoleId.BlackSanta;
+    internal static RoleTypes ControlRoleFor(RoleId role, bool vent) => role == RoleId.BlackSanta ? RoleTypes.Impostor : HasImpostorControls(role) ? RoleTypes.Shapeshifter : VentRole(vent);
+    internal static bool Supports(RoleId role) => role is RoleId.Madmate or RoleId.BlackCat or RoleId.MadJester or RoleId.Worshiper or RoleId.BlackSanta or RoleId.MadRaccoon;
+    internal static RoleTypes InitialRole(RoleId role) => ControlRoleFor(role, role switch
+    {
+        RoleId.Madmate => SuperNewRoles.Roles.CrewMate.Madmate.MadmateCouldUseVent,
+        RoleId.BlackCat => SuperNewRoles.Roles.Madmates.BlackCat.BlackCatCouldUseVent,
+        RoleId.MadJester => SuperNewRoles.Roles.Madmates.MadJester.MadJesterCouldUseVent,
+        RoleId.Worshiper => SuperNewRoles.Roles.Madmates.Worshiper.WorshiperCanUseVent,
+        RoleId.BlackSanta => SuperNewRoles.Roles.Madmates.BlackSanta.BlackSantaCouldUseVent,
+        RoleId.MadRaccoon => SuperNewRoles.Roles.Madmates.MadRaccoon.MadRaccoonCouldUseVent,
+        _ => false,
+    });
+
+    internal static void AttachIfSupported(ExPlayerControl player)
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || player == null || !Supports(player.Role) || !SHRPlayerOptions.IsVanillaGuest(player.Player)
+            || player.GetAbility<SHRHackerMadmateAbility>() != null) return;
+        player.AttachAbility(new SHRHackerMadmateAbility(), new AbilityParentRole(player, player.roleBase));
+    }
     internal static bool IsCreation(RoleId source, RoleId target) => source == RoleId.EvilHacker && target == RoleId.Madmate;
     internal static float CrewVision(bool impostorVision, float crew, float impostor, float minimum, float maximum, float light)
         => impostorVision ? impostor * maximum / System.Math.Max(0.001f, minimum + (maximum - minimum) * light) : crew;

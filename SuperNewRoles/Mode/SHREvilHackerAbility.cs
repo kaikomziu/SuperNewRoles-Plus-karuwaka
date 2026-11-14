@@ -33,6 +33,8 @@ internal sealed class SHRAdminPages
 
 public sealed class SHREvilHackerAbility : AbilityBase
 {
+    internal const float AdminCooldown = 0.35f;
+    private readonly SHRDoubleKillTrigger<PlayerControl> killTrigger = new();
     private readonly SHRAdminPages pages = new();
     private readonly List<string> lines = new();
     private bool initialized;
@@ -56,11 +58,11 @@ public sealed class SHREvilHackerAbility : AbilityBase
 
     public override void AttachToAlls()
     {
-        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Pet, _ => NextPage(), () => initialized && Player.IsAlive()), new AbilityParentAbility(this));
-        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Shapeshift, (_, target) => CreateMadmate(target), CanCreate), new AbilityParentAbility(this));
+        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Phantom, _ => NextPage(), () => initialized && Player.IsAlive()), new AbilityParentAbility(this));
         SubscribeWithAbility(FixedUpdateEvent.Instance, Tick);
         SubscribeWithAbility(MeetingStartEvent.Instance, _ =>
         {
+            killTrigger.Cancel();
             Close();
             if (SHRAdminPages.CanReadInMeeting(EvilHacker.EvilHackerHasEnhancedAdmin, EvilHacker.EvilHackerCanUseAdminInMeeting))
             {
@@ -70,7 +72,7 @@ public sealed class SHREvilHackerAbility : AbilityBase
                 SHRRoleNameDisplay.Refresh();
             }
         });
-        SubscribeWithAbility(WrapUpEvent.Instance, _ => { Close(); ResetCooldown(); });
+        SubscribeWithAbility(WrapUpEvent.Instance, _ => { killTrigger.Cancel(); Close(); ResetCooldown(); });
     }
 
     private bool CanCreate() => initialized && Player.IsAlive() && !FreezesMovement && Remaining <= 0f
@@ -79,7 +81,16 @@ public sealed class SHREvilHackerAbility : AbilityBase
     private void ResetCooldown()
     {
         readyAt = Time.unscaledTime + SHRKillRequests.InitialCooldown(EvilHacker.EvilHackerCreateMadmateCooldown, GameSettingOptions.InitialCooldown);
-        SHRPlayerOptions.Send(Player.Player, abilityCooldown: Remaining, resetAbility: Player.IsAlive());
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: AdminCooldown, resetAbility: Player.IsAlive());
+    }
+
+    internal bool HandleKill(PlayerControl target)
+    {
+        if (!CanCreate()) { killTrigger.Cancel(); return false; }
+        var decision = killTrigger.Press(target, Time.unscaledTime);
+        if (decision.Action == SHRDoubleKillAction.Double) CreateMadmate(decision.Target);
+        else if (decision.Action == SHRDoubleKillAction.Single) SHRKillRequests.ReplaySingle(Player.Player, decision.Target);
+        return true;
     }
 
     private void CreateMadmate(PlayerControl selected)
@@ -88,9 +99,8 @@ public sealed class SHREvilHackerAbility : AbilityBase
         var target = TargetCustomButtonBase.SetTarget(targetingPlayer: Player.Player,
             isTargetable: candidate => candidate.Player == selected && Grant.CanCreateSidekickFor(candidate));
         if (target == null || !Grant.TryCreateSidekick(target)) return;
-        SHRTestRoleAbility.SetSelfRole(Player.Player, AmongUs.GameOptions.RoleTypes.Impostor);
         readyAt = Time.unscaledTime + EvilHacker.EvilHackerCreateMadmateCooldown;
-        SHRPlayerOptions.Send(Player.Player, abilityCooldown: Remaining, resetAbility: true);
+        SHRKillRequests.SetRemainingCooldown(Player.Player, SHRPlayerOptions.KillCooldown(Player));
         SHRRoleNameDisplay.Refresh();
     }
 
@@ -115,6 +125,7 @@ public sealed class SHREvilHackerAbility : AbilityBase
         bool value = FreezesMovement;
         if (frozen == value) return;
         frozen = value;
+        if (value) killTrigger.Cancel();
         SHRPlayerOptions.Send(Player.Player);
     }
 
@@ -153,14 +164,24 @@ public sealed class SHREvilHackerAbility : AbilityBase
         var client = AmongUsClient.Instance;
         if (client?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
             || client.GameState != InnerNetClient.GameStates.Started || client.IsGameOver || Player?.Data == null
-            || HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed) return;
+            || HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed)
+        {
+            killTrigger.Cancel();
+            return;
+        }
         if (!initialized)
         {
             initialized = true;
             ResetCooldown();
-            if (!HasMadmateUse) SHRTestRoleAbility.SetSelfRole(Player.Player, AmongUs.GameOptions.RoleTypes.Impostor);
         }
-        if (Player.IsDead() || Player.Data.Disconnected || ExileController.Instance != null) { if (pages.Open || frozen) Close(); return; }
+        if (Player.IsDead() || Player.Data.Disconnected || ExileController.Instance != null)
+        {
+            killTrigger.Cancel();
+            if (pages.Open || frozen) Close();
+            return;
+        }
+        if (MeetingHud.Instance != null) killTrigger.Cancel();
+        else if (killTrigger.Expire(Time.unscaledTime) is { } target) SHRKillRequests.ReplaySingle(Player.Player, target);
         if (!pages.Open || Time.unscaledTime < nextSnapshot) return;
         nextSnapshot = Time.unscaledTime + 0.5f;
         Capture();
@@ -177,12 +198,13 @@ public sealed class SHREvilHackerAbility : AbilityBase
     {
         get
         {
-            if (!pages.Open) return "";
+            string creation = HasMadmateUse ? " [" + ModTranslation.GetString("CreateMadmateButtonText") + ":" + Mathf.CeilToInt(Remaining) + "]" : "";
+            if (!pages.Open) return creation;
             string header = FastDestroyableSingleton<TranslationController>.Instance.GetString(StringNames.Admin);
             string text = string.Join("\n", lines.Skip(pages.Page * 5).Take(5));
-            return "\n" + header + " (" + (pages.Page + 1) + "/" + PageCount + ")\n" + (text.Length == 0 ? "—" : text);
+            return creation + "\n" + header + " (" + (pages.Page + 1) + "/" + PageCount + ")\n" + (text.Length == 0 ? "—" : text);
         }
     }
 
-    public override void DetachToAlls() => Close();
+    public override void DetachToAlls() { killTrigger.Cancel(); Close(); }
 }

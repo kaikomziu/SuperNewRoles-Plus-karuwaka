@@ -254,7 +254,7 @@ public static class SHRChatCommands
             Reply(source, title, ModTranslation.GetString("SHR.Commands.RoleInfoUsage"));
             return;
         }
-        bool hackerMadmate = ((ExPlayerControl)source).GetAbility<SHRHackerMadmateAbility>() != null;
+        bool hackerMadmate = ((ExPlayerControl)source)?.GetAbility<SHRHackerMadmateAbility>() != null;
         var matches = CustomRoleManager.AllRoles.Where(role => (SHRRoleTypes.HasImplementedSupport(role.Role)
                 || hackerMadmate && role.Role == RoleId.Madmate)
             && !RoleReleaseLock.IsLocked(role.Role)

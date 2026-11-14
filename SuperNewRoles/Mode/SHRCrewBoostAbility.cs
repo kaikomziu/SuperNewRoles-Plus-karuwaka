@@ -41,8 +41,13 @@ public sealed class SHRCrewBoostAbility : AbilityBase
     private bool initialized;
     private float nextInput;
     private float lastLight = -1f;
-    internal static bool Supports(RoleId role) => role is RoleId.SpeedBooster or RoleId.Lighter or RoleId.Clergy or RoleId.WiseMan or RoleId.EvilSpeedBooster or RoleId.EvilScientist;
-    internal static bool UsesEngineer(RoleId role) => Supports(role) && role is not (RoleId.EvilSpeedBooster or RoleId.EvilScientist);
+    internal static bool Supports(RoleId role) => role is RoleId.SpeedBooster or RoleId.Lighter or RoleId.Clergy or RoleId.WiseMan or RoleId.EvilSpeedBooster or RoleId.EvilScientist or RoleId.NiceScientist;
+    internal static bool UsesEngineer(RoleId role) => Supports(role) && role is not (RoleId.EvilSpeedBooster or RoleId.EvilScientist or RoleId.NiceScientist);
+    internal static SHRAbilityTrigger TriggerFor(RoleId role) => role == RoleId.EvilSpeedBooster
+        ? SHRAbilityTrigger.Shapeshift | SHRAbilityTrigger.ShapeshiftSelf
+        : UsesEngineer(role) ? SHRAbilityTrigger.Pet : SHRAbilityTrigger.Phantom;
+    internal static float InputCooldownFor(RoleId role, bool active, float remaining)
+        => role == RoleId.EvilSpeedBooster && active ? 0.35f : remaining;
     private float Cooldown => Player.Role switch
     {
         RoleId.SpeedBooster => SpeedBooster.SpeedBoosterCooldown,
@@ -50,6 +55,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
         RoleId.WiseMan => WiseMan.WiseManCoolTime,
         RoleId.EvilSpeedBooster => EvilSpeedBooster.EvilSpeedBoosterCooldown,
         RoleId.EvilScientist => EvilScientist.EvilScientistCoolTime,
+        RoleId.NiceScientist => NiceScientist.NiceScientistCoolTime,
         _ => Lighter.LighterCoolTime,
     };
     private float Duration => Player.Role switch
@@ -59,10 +65,12 @@ public sealed class SHRCrewBoostAbility : AbilityBase
         RoleId.WiseMan => WiseMan.WiseManDurationTime,
         RoleId.EvilSpeedBooster => EvilSpeedBooster.EvilSpeedBoosterDuration,
         RoleId.EvilScientist => EvilScientist.EvilScientistDurationTime,
+        RoleId.NiceScientist => NiceScientist.NiceScientistDurationTime,
         _ => Lighter.LighterDurationTime,
     };
     internal float Remaining => timer.Remaining(Time.unscaledTime);
     internal bool Active => initialized && timer.Active;
+    internal float InputCooldown => InputCooldownFor(Player.Role, Active, Remaining);
 
     internal static void AttachIfSupported(ExPlayerControl player)
     {
@@ -74,7 +82,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
 
     public override void AttachToAlls()
     {
-        Player.AttachAbility(new SHRAbilityTriggerAbility(UsesEngineer(Player.Role) ? SHRAbilityTrigger.Pet : SHRAbilityTrigger.Phantom,
+        Player.AttachAbility(new SHRAbilityTriggerAbility(TriggerFor(Player.Role),
             _ => Activate(), CanUse), new AbilityParentAbility(this));
         SubscribeWithAbility(FixedUpdateEvent.Instance, Tick);
         SubscribeWithAbility(PreCalledMeetingEvent.Instance, _ => Stop());
@@ -98,7 +106,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
         if (!timer.Activate(Time.unscaledTime, Duration)) return;
         if (Player.Role == RoleId.Clergy) Player.GetAbility<ClergyAbility>()?.RpcSetClergyEffect(true);
         if (Player.Role == RoleId.WiseMan) Player.GetAbility<WiseManAbility>()?.RpcSetWiseManStatus(true, Player.transform.position);
-        if (Player.Role == RoleId.EvilScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, true);
+        if (Player.Role is RoleId.EvilScientist or RoleId.NiceScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, true);
         Send(reset: true);
     }
 
@@ -106,7 +114,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
     {
         if (Player?.Data == null || Player.Data.Disconnected) return;
         lastLight = SHRMadKillerSupport.LightFraction();
-        SHRPlayerOptions.Send(Player.Player, abilityCooldown: Remaining, resetAbility: reset && Player.IsAlive());
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: InputCooldown, resetAbility: reset && Player.IsAlive());
     }
 
     private void Tick()
@@ -120,7 +128,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
         {
             if (Player.Role == RoleId.Clergy) Player.GetAbility<ClergyAbility>()?.RpcSetClergyEffect(false);
             if (Player.Role == RoleId.WiseMan) Player.GetAbility<WiseManAbility>()?.RpcSetWiseManStatus(false, Player.transform.position);
-            if (Player.Role == RoleId.EvilScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, false);
+            if (Player.Role is RoleId.EvilScientist or RoleId.NiceScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, false);
             Send(reset: true);
         }
         else if (timer.Active && Player.Role == RoleId.Lighter && Math.Abs(SHRMadKillerSupport.LightFraction() - lastLight) >= 0.01f) Send();
@@ -132,7 +140,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
         timer.Reset(Time.unscaledTime, Cooldown);
         if (Player.Role == RoleId.Clergy) Player.GetAbility<ClergyAbility>()?.RpcSetClergyEffect(false);
         if (Player.Role == RoleId.WiseMan) Player.GetAbility<WiseManAbility>()?.RpcSetWiseManStatus(false, Player.transform.position);
-        if (Player.Role == RoleId.EvilScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, false);
+        if (Player.Role is RoleId.EvilScientist or RoleId.NiceScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, false);
         if (AmongUsClient.Instance?.AmHost == true && ModeManager.IsMode(ModeId.SuperHostRoles)) Send(reset: true);
     }
 

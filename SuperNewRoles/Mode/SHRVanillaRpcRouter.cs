@@ -55,14 +55,16 @@ public static class SHRVanillaRpcRouter
             && (!Patches.SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
                 || string.IsNullOrEmpty(version));
 
-    internal static bool Teleport(ExPlayerControl player, Vector2 position, bool force = false)
+    internal static bool CanTeleportLifeState(bool alive, bool allowDead) => alive || allowDead;
+
+    internal static bool Teleport(ExPlayerControl player, Vector2 position, bool force = false, ushort sequenceAdvance = 128, bool allowDead = false)
     {
         var client = AmongUsClient.Instance;
         if (client == null || !client.AmHost || !ModeManager.IsMode(ModeId.SuperHostRoles)
-            || player?.Data == null || player.Data.Disconnected || !player.IsAlive() || player.NetTransform == null) return false;
+            || player?.Data == null || player.Data.Disconnected || !CanTeleportLifeState(player.IsAlive(), allowDead) || player.NetTransform == null) return false;
         var net = player.NetTransform;
         if (!force && ((Vector2)player.transform.position - position).sqrMagnitude < 0.0001f) return true;
-        net.SnapTo(position, unchecked((ushort)(net.lastSequenceId + 128)));
+        net.SnapTo(position, unchecked((ushort)(net.lastSequenceId + sequenceAdvance)));
         var writer = client.StartRpcImmediately(net.NetId, (byte)RpcCalls.SnapTo, force ? SendOption.Reliable : SendOption.None);
         NetHelpers.WriteVector2(position, writer);
         writer.Write(unchecked((ushort)(net.lastSequenceId + 2)));
@@ -151,6 +153,21 @@ public static class SHRVanillaRpcRouter
         }
         player.Player.Exiled();
         FinalStatusManager.SetFinalStatus(player, FinalStatus.Exiled);
+        return true;
+    }
+
+    internal static bool SilentExile(ExPlayerControl player, FinalStatus status)
+    {
+        var client = AmongUsClient.Instance;
+        if (client?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || player?.Data == null || player.Data.Disconnected || player.Data.IsDead) return false;
+        if (!SHRAntiBlackout.DeferExile(player.Player))
+        {
+            var writer = client.StartRpcImmediately(player.Player.NetId, (byte)RpcCalls.Exiled, SendOption.Reliable, -1);
+            client.FinishRpcImmediately(writer);
+        }
+        player.Player.Exiled();
+        FinalStatusManager.SetFinalStatus(player, status);
         return true;
     }
 

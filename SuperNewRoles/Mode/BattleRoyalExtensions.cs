@@ -20,6 +20,10 @@ public static class BattleRoyalPlayerExtensions
         if (targetPlayer == null || newName == null || !AmongUsClient.Instance.AmHost) return;
         if (seePlayer == null) seePlayer = targetPlayer;
 
+        newName = SHRMeetingNameBrightness.Record(targetPlayer, seePlayer, newName);
+        if (SHRMeetingChat.UsesPlainNames && SHRPlayerOptions.IsVanillaGuest(seePlayer))
+            newName = SHRMeetingChat.ChatName(targetPlayer, seePlayer);
+
         if (seePlayer.PlayerId == PlayerControl.LocalPlayer.PlayerId)
         {
             targetPlayer.SetName(newName);

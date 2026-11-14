@@ -22,6 +22,8 @@ public class PavlovsOwnerAbility : AbilityBase
     private readonly PavlovsOwnerData _data;
     private int _sidekickCount;
     private CustomSidekickButtonAbility _sidekickAbility;
+    internal CustomSidekickButtonAbility SidekickAbility => _sidekickAbility;
+    internal string SHRStatus => _data.maxSidekickCount > 0 ? $" ({Math.Max(0, _data.maxSidekickCount - _sidekickCount)})" : "";
     private KnowOtherAbility _knowOtherAbility;
     private PavlovsDogAbility dogAbility;
 

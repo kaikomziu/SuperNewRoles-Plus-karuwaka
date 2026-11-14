@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using AmongUs.GameOptions;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Roles.Neutral;
 using SuperNewRoles.Patches;
@@ -51,6 +52,13 @@ public class BlackHatHackerHackButton : CustomButtonBase, IAbilityCount
 
         PlayerControl target = GetTarget();
         if (!target) return;
+
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            _ability.RpcRequestSHRHack(target);
+            ResetTimer();
+            return;
+        }
 
         _ability.InfectionTimer[target.PlayerId] = _ability.Data.HackInfectiousTime;
         this.UseAbilityCount();

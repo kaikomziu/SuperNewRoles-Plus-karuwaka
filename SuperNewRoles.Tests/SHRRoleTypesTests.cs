@@ -28,10 +28,10 @@ public class SHRRoleTypesTests
         => Assert.Equal(expected, SHRRoleTypes.GetVampireRole(canCreate));
 
     [Theory]
-    [InlineData(RoleId.Banshee, RoleTypes.Shapeshifter)]
-    [InlineData(RoleId.Conjurer, RoleTypes.Shapeshifter)]
+    [InlineData(RoleId.Banshee, RoleTypes.Phantom)]
+    [InlineData(RoleId.Conjurer, RoleTypes.Phantom)]
     [InlineData(RoleId.Doppelganger, RoleTypes.Shapeshifter)]
-    [InlineData(RoleId.EvilHacker, RoleTypes.Shapeshifter)]
+    [InlineData(RoleId.EvilHacker, RoleTypes.Phantom)]
     [InlineData(RoleId.ShiftActor, RoleTypes.Shapeshifter)]
     [InlineData(RoleId.SuicideWisher, RoleTypes.Phantom)]
     [InlineData(RoleId.Camouflager, RoleTypes.Phantom)]
@@ -40,7 +40,7 @@ public class SHRRoleTypesTests
     [InlineData(RoleId.EvilDoorr, RoleTypes.Phantom)]
     [InlineData(RoleId.EvilMoving, RoleTypes.Phantom)]
     [InlineData(RoleId.EvilScientist, RoleTypes.Phantom)]
-    [InlineData(RoleId.EvilSpeedBooster, RoleTypes.Phantom)]
+    [InlineData(RoleId.EvilSpeedBooster, RoleTypes.Shapeshifter)]
     [InlineData(RoleId.Jammer, RoleTypes.Phantom)]
     [InlineData(RoleId.Magaziner, RoleTypes.Phantom)]
     [InlineData(RoleId.Nun, RoleTypes.Phantom)]

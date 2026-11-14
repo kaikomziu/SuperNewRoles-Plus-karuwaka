@@ -143,6 +143,7 @@ public class ExPlayerControl
         => TryGetAbility<T>(out _);
     public bool IsTaskComplete()
     {
+        if (SuperNewRoles.Mode.SHRTaskPolicy.ExcludesTasks(this)) return false;
         (int completed, int total) = ModHelpers.TaskCompletedData(Data);
         var taskAbilities = GetPrioritizedAbilities<CustomTaskAbility>();
         if (taskAbilities != null)
@@ -436,6 +437,11 @@ public class ExPlayerControl
     public void ReverseTask(ExPlayerControl target)
     {
         if (target == null || target.Player == null) return;
+        if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            SuperNewRoles.Mode.SHRTaskTransfer.Swap(this, target);
+            return;
+        }
 
         var myTasks = Player.myTasks.Where(x => x.TryCast<NormalPlayerTask>() != null).ToArray();
         var myTaskIds = myTasks.Select(x => (byte)x.Index).ToArray();
@@ -688,6 +694,7 @@ public class ExPlayerControl
         => !IsDead();
     public bool IsTaskTriggerRole()
     {
+        if (SuperNewRoles.Mode.SHRTaskPolicy.ExcludesTasks(this)) return false;
         var taskAbilities = GetPrioritizedAbilities<CustomTaskAbility>();
         if (taskAbilities != null)
         {
@@ -701,6 +708,7 @@ public class ExPlayerControl
     }
     public bool IsCountTask()
     {
+        if (SuperNewRoles.Mode.SHRTaskPolicy.ExcludesTasks(this)) return false;
         if (Role == RoleId.Sheriff && SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles)) return false;
         var taskAbilities = GetPrioritizedAbilities<CustomTaskAbility>();
         if (taskAbilities != null)

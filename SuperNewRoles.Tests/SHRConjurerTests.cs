@@ -2,12 +2,17 @@ using AmongUs.GameOptions;
 using SuperNewRoles.Mode;
 using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Impostor;
+using SuperNewRoles.Roles.Ability;
 using Xunit;
 
 namespace SuperNewRoles.Tests;
 
 public class SHRConjurerTests
 {
+    [Fact]
+    public void DummyNameUsesTwoRichTextBreaksBeforeTheMarkerLabel()
+        => Assert.Equal("<br><br>Beacon", SHRBeaconDummy.FormatName("Beacon"));
+
     [Theory]
     [InlineData(3, 0f, 15f, 0f)]
     [InlineData(0, 2f, 15f, 13f)]
@@ -16,10 +21,10 @@ public class SHRConjurerTests
         => Assert.Equal(expected, SHRConjurerAbility.RemainingAt(count, now, readyAt));
 
     [Fact]
-    public void ConjurerUsesShapeshifterControls()
+    public void ConjurerUsesPhantomControls()
     {
         Assert.True(SHRRoleTypes.HasImplementedSupport(RoleId.Conjurer));
-        Assert.Equal(RoleTypes.Shapeshifter, SHRRoleTypes.GetInitialRole(RoleId.Conjurer));
+        Assert.Equal(RoleTypes.Phantom, SHRRoleTypes.GetInitialRole(RoleId.Conjurer));
     }
 
     [Theory]

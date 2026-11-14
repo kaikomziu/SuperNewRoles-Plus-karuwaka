@@ -6,6 +6,7 @@ using HarmonyLib;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Roles.Neutral;
 using UnityEngine;
@@ -27,6 +28,7 @@ public class SafecrackerAbility : AbilityBase
     private int _allTaskCount;
     private int _killGuardCount;
     private int _exiledGuardCount;
+    private int shrGuardedMeeting = int.MinValue;
     private Dictionary<CheckTasks, bool> _unlockedAbilities;
     private readonly TaskSelectionExclusionConfig _taskSelectionExclusionConfig;
 
@@ -115,12 +117,14 @@ public class SafecrackerAbility : AbilityBase
         if (requiredRate <= 0f) return false;
         if (_unlockedAbilities.TryGetValue(taskType, out var unlocked) && unlocked) return true;
 
-        var requiredTasks = Mathf.CeilToInt(GetEffectiveTotalTaskCount() * (requiredRate / 100f));
+        var requiredTasks = RequiredTasks(GetEffectiveTotalTaskCount(), requiredRate);
         if (GetCompletedTaskCount() < requiredTasks) return false;
 
         _unlockedAbilities[taskType] = true;
         return true;
     }
+
+    internal static int RequiredTasks(int total, float rate) => (int)Math.Ceiling(total * (double)rate / 100d);
 
     public bool CanKillGuard() => CheckTaskProgress(CheckTasks.KillGuard, KillGuardTaskRate) && _killGuardCount < MaxKillGuardCount;
 
@@ -154,12 +158,20 @@ public class SafecrackerAbility : AbilityBase
     // todo
     private void OnTryKill(TryKillEventData data)
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true) return;
         if (data.RefTarget != Player) return;
 
         if (CanKillGuard())
         {
             data.RefSuccess = false;
             _killGuardCount++;
+            if (ModeManager.IsMode(ModeId.SuperHostRoles))
+            {
+                RpcSHRGuardState(this, _killGuardCount, _exiledGuardCount, shrGuardedMeeting, false);
+                SHRKillRequests.SetRemainingCooldown(data.Killer.Player, SHRPlayerOptions.KillCooldown(data.Killer), Player.Player);
+                StuntmanAbility.RpcSHRShieldFeedback(data.Killer, Player);
+                return;
+            }
             if (data.Killer.AmOwner)
                 ExPlayerControl.LocalPlayer.ResetKillCooldown();
 
@@ -174,6 +186,24 @@ public class SafecrackerAbility : AbilityBase
     private void OnExile(ExileEventData data)
     {
         if (data.exiled != Player) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            if (AmongUsClient.Instance?.AmHost != true)
+            {
+                if (shrGuardedMeeting == MeetingStartEvent.MeetingCount)
+                {
+                    RestoreSHR();
+                    data.RefCanceled = true;
+                }
+                return;
+            }
+            if (!CanExiledGuard()) return;
+            _exiledGuardCount++;
+            shrGuardedMeeting = MeetingStartEvent.MeetingCount;
+            data.RefCanceled = true;
+            RpcSHRGuardState(this, _killGuardCount, _exiledGuardCount, shrGuardedMeeting, true);
+            return;
+        }
 
         if (CanExiledGuard())
         {
@@ -189,6 +219,35 @@ public class SafecrackerAbility : AbilityBase
                 HudManager.Instance.ShowPopUp(ModTranslation.GetString("SafecrackerExiledGuardActivated"));
             }
         }
+    }
+
+    private void RestoreSHR()
+    {
+        bool dead = Player.Data.IsDead;
+        if (dead)
+        {
+            Player.Player.Revive();
+            RoleManager.Instance.SetRole(Player.Player, RoleTypes.Crewmate);
+        }
+        Player.Data.IsDead = false;
+        FinalStatusManager.SetFinalStatus(Player, FinalStatus.Alive);
+        if (dead) SHRReviveSync.NotifyRevived(Player);
+        SHRRoleAssignment.RefreshChangedRole(Player);
+    }
+
+    [CustomRPC]
+    public static void RpcSHRGuardState(SafecrackerAbility ability, int kills, int exiles, int guardedMeeting, bool wasExile)
+    {
+        if (ability == null) return;
+        bool killUsed = !wasExile;
+        bool exileUsed = wasExile && guardedMeeting == MeetingStartEvent.MeetingCount;
+        ability._killGuardCount = kills;
+        ability._exiledGuardCount = exiles;
+        ability.shrGuardedMeeting = guardedMeeting;
+        if (exileUsed) ability.RestoreSHR();
+        ability.Player.GetAbility<SHRSafecrackerAbility>()?.NotifyGuard(exileUsed);
+        if (ability.Player.AmOwner && (killUsed || exileUsed))
+            HudManager.Instance.ShowPopUp(ModTranslation.GetString(exileUsed ? "SafecrackerExiledGuardActivated" : "SafecrackerKillGuardActivated"));
     }
 
     private void CheckAllAbilities()

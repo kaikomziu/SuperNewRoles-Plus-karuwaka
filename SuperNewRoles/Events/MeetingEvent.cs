@@ -244,6 +244,7 @@ public static class MeetingHudCheckForEndVotingPatch
 {
     public static bool Prefix(MeetingHud __instance)
     {
+        if (Mode.SHRBalancerMeeting.Active) return false;
         if (__instance.playerStates.All((PlayerVoteArea ps) => ps.AmDead || ps.DidVote))
         {
             (Dictionary<byte, int> self, Dictionary<byte, int> additionalOnly) = CalculateVotesCustom(__instance);

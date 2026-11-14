@@ -42,10 +42,15 @@ public class SantaAbility : AbilityBase
         nameof(Santa.SantaBalancerPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.Balancer),
         nameof(Santa.SantaMediumPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.Medium),
         nameof(Santa.SantaWellBehaverPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.WellBehaver),
+        nameof(SuperNewRoles.Roles.Madmates.BlackSanta.BlackSantaCrabPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.Crab),
+        nameof(SuperNewRoles.Roles.Madmates.BlackSanta.BlackSantaMushroomerPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.Mushroomer),
+        nameof(SuperNewRoles.Roles.Madmates.BlackSanta.BlackSantaNecromancerPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.Necromancer),
+        nameof(SuperNewRoles.Roles.Madmates.BlackSanta.BlackSantaOverKillerPercentage) => !SHRRoleTypes.HasImplementedSupport(RoleId.OverKiller),
         _ => false,
     };
 
     internal bool CanGiveSHR => _tickets.Count > 0 && ButtonAbility?.HasCount == true;
+    internal float GiftCooldown => _data.Cooldown;
     internal ExPlayerControl FindTargetSHR() => TargetCustomButtonBase.SetTarget(targetingPlayer: Player.Player,
         isTargetable: target => CanGiveSHR && ButtonAbility.CanCreateSidekickFor(target));
     internal bool TryGiveSHR(ExPlayerControl target)
@@ -117,11 +122,29 @@ public class SantaAbility : AbilityBase
         _count--;
         if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
         {
-            SHRTestRoleAbility.SendRoleToAll(target.Player, RoleTypes.Crewmate);
-            if (SHRRoleTypes.GetInitialRole(target.Role) is { } control)
-                SHRTestRoleAbility.SetSelfRole(target.Player, control);
-            SHRPlayerOptions.Send(target.Player, resetKill: true, resetAbility: true);
+            SHRTestRoleAbility.SendRoleToAll(target.Player, CanonicalRole(target.roleBase.AssignedTeam));
+            SHRKillRequests.SetRemainingCooldown(target.Player, SHRPlayerOptions.KillCooldown(target));
+            SHRRoleAssignment.RefreshChangedRole(target);
             SHRRoleNameDisplay.Refresh();
         }
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) RestoreGiftTasks(target);
     }
+
+    internal static bool NeedsGiftTasks(bool hasTasks, bool countsTasks, bool taskTrigger)
+        => !hasTasks && (countsTasks || taskTrigger);
+
+    private static void RestoreGiftTasks(ExPlayerControl target)
+    {
+        if (target?.Data == null || target.Data.Disconnected || target.IsDead()
+            || !target.AmOwner && !SHRVanillaRpcRouter.CanAssignTasks(target)
+            || !NeedsGiftTasks(target.Data.Tasks?.Count > 0, target.IsCountTask(), target.IsTaskTriggerRole())
+            || target.GetAbilities<CustomTaskAbility>().Any(ability => ability.TaskOptions?.Invoke() != null)) return;
+        var options = GameOptionsManager.Instance.CurrentGameOptions;
+        CustomTaskAbility.AssignTasks(target, new TaskOptionData(options.GetInt(Int32OptionNames.NumShortTasks),
+            options.GetInt(Int32OptionNames.NumLongTasks), options.GetInt(Int32OptionNames.NumCommonTasks)),
+            target.GetAbility<CustomTaskTypeAbility>());
+        SHRRoleNameDisplay.Refresh();
+    }
+
+    internal static RoleTypes CanonicalRole(AssignedTeamType team) => team == AssignedTeamType.Impostor ? RoleTypes.Impostor : RoleTypes.Crewmate;
 }

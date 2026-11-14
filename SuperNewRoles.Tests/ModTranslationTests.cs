@@ -11,6 +11,16 @@ namespace SuperNewRoles.Tests;
 [Collection("ModTranslation")]
 public class ModTranslationTests : IDisposable
 {
+    [Fact]
+    public void EmbeddedCsvContainsTheCompleteJapaneseBalancerSynchronizationMessage()
+    {
+        ModTranslation.ClearTestTranslationCsv();
+        ModTranslation.SetTestLanguage(SupportedLangs.Japanese);
+        ModTranslation.Cleanup();
+        ModTranslation.Load();
+        Assert.Equal("非クライアントと同期中", ModTranslation.GetString("SHR.Balancer.Synchronizing"));
+    }
+
     private const string TestCsv =
         "# comment line should be ignored\n" +
         "Test.Close,閉じる,Close\n" +

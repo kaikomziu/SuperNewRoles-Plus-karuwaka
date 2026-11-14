@@ -37,9 +37,9 @@ public sealed class SHRCrewRoleAbility : AbilityBase
         or RoleId.HomeSecurityGuard or RoleId.Stuntman or RoleId.Technician
         or RoleId.SatsumaAndImo or RoleId.NiceNekomata
         or RoleId.Datahacker or RoleId.SpeedBooster or RoleId.Bakery or RoleId.MeetingSheriff or RoleId.Lighter or RoleId.HauntedWolf
-        or RoleId.Moving or RoleId.NiceTeleporter or RoleId.Doorr or RoleId.DyingMessenger or RoleId.Clergy or RoleId.WiseMan or RoleId.Santa or RoleId.Balancer;
+        or RoleId.Moving or RoleId.NiceTeleporter or RoleId.Doorr or RoleId.DyingMessenger or RoleId.Clergy or RoleId.WiseMan or RoleId.Santa or RoleId.Balancer or RoleId.NiceScientist or RoleId.VentTrapper or RoleId.WellBehaver or RoleId.JumpDancer;
 
-    internal static bool HasCrewImpostorControls(RoleId role) => role is RoleId.Sheriff or RoleId.Chief or RoleId.Doorr;
+    internal static bool HasCrewImpostorControls(RoleId role) => role is RoleId.Sheriff or RoleId.Chief or RoleId.Doorr or RoleId.NiceScientist or RoleId.Santa or RoleId.BlackSanta or RoleId.WellBehaver;
 
     internal static void AttachIfSupported(ExPlayerControl player)
     {
@@ -142,22 +142,37 @@ public sealed class SHRCrewRoleAbility : AbilityBase
 
     internal static void HandleVentAbility(ExPlayerControl player)
     {
+        if (player?.Role == RoleId.JumpDancer)
+            player.GetAbility<SHRJumpDancerAbility>()?.Activate(fromVent: true);
         if (player != null && SHRCrewActionAbility.UsesEngineer(player.Role) && SHRAbilityTriggerPatches.CanActivate(player.Player, allowVentInput: true))
             player.GetAbility<SHRCrewActionAbility>()?.ActivateFromVent();
         if (player != null && SHRCrewBoostAbility.UsesEngineer(player.Role) && SHRAbilityTriggerPatches.CanActivate(player.Player, allowVentInput: true))
             player.GetAbility<SHRCrewBoostAbility>()?.Activate();
         if (player?.Role == RoleId.ToiletFan && SHRAbilityTriggerPatches.CanActivate(player.Player))
             player.GetAbility<SHRCrewRoleAbility>()?.UseToiletFan();
+        if (player?.Role == RoleId.Squid && SHRAbilityTriggerPatches.CanActivate(player.Player, allowVentInput: true))
+            player.GetAbility<SHRSquidAbility>()?.Activate();
+        if (player?.Role == RoleId.VentTrapper && !player.CanUseVent()
+            && SHRAbilityTriggerPatches.CanActivate(player.Player, allowVentInput: true))
+            player.GetAbility<SHRVentTrapperAbility>()?.TryPlant(fromVent: true);
     }
 
     internal static void RefreshVentCooldown(ExPlayerControl player)
     {
+        if (player?.GetAbility<SHRJumpDancerAbility>() is { } dancer)
+            SHRPlayerOptions.Send(player.Player, abilityCooldown: dancer.Remaining, resetAbility: true);
+        if (player?.Role == RoleId.ShermansServant && player.GetAbility<SHRShamanAbility>() is { } servant)
+            SHRPlayerOptions.Send(player.Player, abilityCooldown: servant.SuicideRemaining, resetAbility: player.IsAlive());
         if (player?.GetAbility<SHRCrewActionAbility>() is { } action && SHRCrewActionAbility.UsesEngineer(player.Role))
             SHRPlayerOptions.Send(player.Player, abilityCooldown: action.Remaining, resetAbility: true);
         if (player?.GetAbility<SHRCrewBoostAbility>() is { } boost)
             SHRPlayerOptions.Send(player.Player, abilityCooldown: boost.Remaining, resetAbility: true);
         if (player?.Role == RoleId.ToiletFan && player.GetAbility<SHRCrewRoleAbility>() is { } ability)
             SHRPlayerOptions.Send(player.Player, abilityCooldown: ability.RemainingCooldown, resetAbility: true);
+        if (player?.GetAbility<SHRSquidAbility>() is { } squid)
+            SHRPlayerOptions.Send(player.Player, abilityCooldown: squid.Remaining, resetAbility: true);
+        if (player?.GetAbility<SHRVentTrapperAbility>() is { } trapper && !player.CanUseVent())
+            SHRPlayerOptions.Send(player.Player, abilityCooldown: trapper.Remaining, resetAbility: true);
     }
 
     private bool CanUseNiceButtoner() => initialized && Player.IsAlive() && Time.unscaledTime >= readyAt

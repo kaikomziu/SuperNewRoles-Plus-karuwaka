@@ -10,7 +10,7 @@ public class SHRAdditionalSimpleRolesTests
 {
     [Theory]
     [InlineData(RoleId.WiseMan, RoleTypes.Engineer)]
-    [InlineData(RoleId.EvilSpeedBooster, RoleTypes.Phantom)]
+    [InlineData(RoleId.EvilSpeedBooster, RoleTypes.Shapeshifter)]
     [InlineData(RoleId.Finder, RoleTypes.Impostor)]
     public void SupportedRolesUseTheirNativeControls(RoleId role, RoleTypes expected)
     {

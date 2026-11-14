@@ -4,6 +4,7 @@ using System.Linq;
 using Hazel;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using UnityEngine;
 
@@ -33,6 +34,8 @@ public class JumpDancerAbility : CustomButtonBase, IAbilityCount
     }
     private readonly float cooldown;
     private readonly bool affectsGhosts;
+    private readonly HashSet<byte> shrNativePlayers = new();
+    internal bool AffectsGhosts => affectsGhosts;
     public override string buttonText => ModTranslation.GetString("JumpDancerButtonName");
 
     public override float DefaultTimer => cooldown;
@@ -63,6 +66,11 @@ public class JumpDancerAbility : CustomButtonBase, IAbilityCount
 
     public override void OnClick()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            SHRJumpDancerAbility.RpcRequestJump(Player);
+            return;
+        }
         if (!CheckIsAvailable()) return;
 
         List<PlayerControl> players = new();
@@ -88,22 +96,61 @@ public class JumpDancerAbility : CustomButtonBase, IAbilityCount
     }
     [CustomRPC]
     public static void RpcSetJump(JumpDancerAbility source, PlayerControl[] players)
+        => source.StartJump(players);
+
+    [CustomRPC]
+    public static void RpcSetSHRJump(JumpDancerAbility source, PlayerControl[] players, byte[] nativePlayers)
+    {
+        source.shrNativePlayers.UnionWith(nativePlayers);
+        source.StartJump(players);
+    }
+
+    private void StartJump(PlayerControl[] players)
     {
         foreach (PlayerControl player in players)
         {
-            if (source.JumpingPlayerIds.ContainsKey(player.PlayerId) || player.inMovingPlat || player.onLadder)
+            if (JumpingPlayerIds.ContainsKey(player.PlayerId) || player.inMovingPlat || player.onLadder)
                 continue;
             if (player.PlayerId == PlayerControl.LocalPlayer.PlayerId)
             {
                 SoundManager.Instance.PlaySound(AssetManager.GetAsset<AudioClip>(ModHelpers.GetRandomFormat("JumpDancerSe{0}.wav", 1, 2)), false, 1f);
             }
-            source.JumpingPlayerIds.Add(player.PlayerId, 0f);
+            JumpingPlayerIds.Add(player.PlayerId, 0f);
             player.moveable = false;
             player.MyPhysics.Animations.PlayIdleAnimation();
             player.MyPhysics.SetNormalizedVelocity(Vector2.zero);
             player.Collider.enabled = false;
         }
     }
+
+    [CustomRPC]
+    public static void RpcClearSHRJump(JumpDancerAbility source)
+    {
+        foreach (byte id in source.JumpingPlayerIds.Keys.ToArray()) source.RestoreJump(id);
+        source.JumpingPlayerIds.Clear();
+        source.shrNativePlayers.Clear();
+    }
+
+    private void RestoreJump(byte id)
+    {
+        var player = ExPlayerControl.ById(id);
+        if (player == null) return;
+        player.transform.localScale = new(0.7f, 0.7f, 1);
+        if (player.Data == null) return;
+        if (!HasActiveMovementBlock(player) && !SHRVentTrapEffects.IsStunned(player.Player))
+            player.Player.moveable = true;
+        if (player.IsAlive()) player.Player.Collider.enabled = true;
+    }
+
+    [CustomRPC]
+    public static void RpcFinishSHRJump(JumpDancerAbility source, byte id)
+    {
+        source.RestoreJump(id);
+        source.JumpingPlayerIds.Remove(id);
+        source.shrNativePlayers.Remove(id);
+    }
+
+    internal bool CanJumpSHR(PlayerControl player) => !CheckCan(player);
 
     public void FixedUpdate()
     {
@@ -120,10 +167,7 @@ public class JumpDancerAbility : CustomButtonBase, IAbilityCount
 
             if (data.Value > 0.9f || player.Player.inMovingPlat || player.Player.onLadder)
             {
-                player.transform.localScale = new(0.7f, 0.7f, 1);
-                if (!HasActiveMovementBlock(player))
-                    player.Player.moveable = true;
-                if (player.IsAlive()) player.Player.Collider.enabled = true;
+                RestoreJump(data.Key);
 
                 // 削除対象をリストに追加
                 if (toRemove == null) toRemove = new List<byte>();
@@ -137,22 +181,22 @@ public class JumpDancerAbility : CustomButtonBase, IAbilityCount
             else if (data.Value <= 0.3f)
             {
                 player.transform.localScale += new Vector3(0, Time.fixedDeltaTime, 0);
-                player.transform.position += new Vector3(0, Time.fixedDeltaTime * 2, 0);
+                if (!shrNativePlayers.Contains(data.Key)) player.transform.position += new Vector3(0, Time.fixedDeltaTime * 2, 0);
             }
             else if (data.Value <= 0.5f)
             {
                 player.transform.localScale -= new Vector3(0, Time.fixedDeltaTime * 0.5f, 0);
-                player.transform.position -= new Vector3(0, Time.fixedDeltaTime * 2, 0);
+                if (!shrNativePlayers.Contains(data.Key)) player.transform.position -= new Vector3(0, Time.fixedDeltaTime * 2, 0);
             }
             else if (data.Value <= 0.7f)
             {
                 player.transform.localScale += new Vector3(0, Time.fixedDeltaTime * 0.5f, 0);
-                player.transform.position += new Vector3(0, Time.fixedDeltaTime, 0);
+                if (!shrNativePlayers.Contains(data.Key)) player.transform.position += new Vector3(0, Time.fixedDeltaTime, 0);
             }
             else if (data.Value <= 0.9f)
             {
                 player.transform.localScale -= new Vector3(0, Time.fixedDeltaTime * 0.5f, 0);
-                player.transform.position -= new Vector3(0, Time.fixedDeltaTime, 0);
+                if (!shrNativePlayers.Contains(data.Key)) player.transform.position -= new Vector3(0, Time.fixedDeltaTime, 0);
             }
             JumpingPlayerIds[data.Key] += Time.fixedDeltaTime;
         }
@@ -163,6 +207,7 @@ public class JumpDancerAbility : CustomButtonBase, IAbilityCount
             foreach (var key in toRemove)
             {
                 JumpingPlayerIds.Remove(key);
+                shrNativePlayers.Remove(key);
             }
         }
     }

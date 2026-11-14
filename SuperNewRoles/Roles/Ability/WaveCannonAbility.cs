@@ -38,7 +38,7 @@ public class WaveCannonAbility : CustomButtonBase, IButtonEffect
     public bool KillSound { get; }
     public bool distributedKillSound { get; }
     internal SHRWaveCannonController SHRController { get; private set; }
-    internal bool UsesSHRCannon => ModeManager.IsMode(ModeId.SuperHostRoles) && Player.Role == RoleId.WaveCannon;
+    internal bool UsesSHRCannon => ModeManager.IsMode(ModeId.SuperHostRoles) && Player.Role is RoleId.WaveCannon or RoleId.WaveCannonJackal;
     public WaveCannonAbility(
         float coolDown,
         float effectDuration,
@@ -69,6 +69,11 @@ public class WaveCannonAbility : CustomButtonBase, IButtonEffect
             SubscribeWithAbility(MeetingStartEvent.Instance, _ => SHRController.Cancel());
             SubscribeWithAbility(WrapUpEvent.Instance, _ => SHRController.ResetInitialCooldown());
             SubscribeWithAbility(IntroCutsceneInitializeEvent.Instance, SHRController.ResetInitialCooldown);
+            SubscribeWithAbility(MurderEvent.Instance, data =>
+            {
+                if (isResetKillCooldown && data.killer == Player && data.target != Player
+                    && data.resultFlags.HasFlag(MurderResultFlags.Succeeded)) SHRController.ResetAfterKill();
+            });
             SubscribeWithAbility(TryKillEvent.Instance, data =>
             {
                 if (SHRController.Busy && data.RefTarget == Player && data.Killer != Player)

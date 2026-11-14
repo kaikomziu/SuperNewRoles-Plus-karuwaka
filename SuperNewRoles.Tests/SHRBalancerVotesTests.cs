@@ -1,3 +1,4 @@
+using System;
 using SuperNewRoles.Mode;
 using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Ability;
@@ -9,11 +10,35 @@ namespace SuperNewRoles.Tests;
 public class SHRBalancerVotesTests
 {
     [Theory]
+    [InlineData(100f, 4.5f, 95.5f)]
+    [InlineData(100f, 8.25f, 91.75f)]
+    [InlineData(100f, 0f, 100f)]
+    [InlineData(100f, -1f, 100f)]
+    public void NativeClockUsesTheRealMeetingTimerInsteadOfTheSynchronizationWait(float now, float elapsed, float epoch)
+        => Assert.Equal(epoch, SHRBalancerVotes.EpochFromElapsed(now, elapsed), 4);
+
+    [Theory]
+    [InlineData(0f, 30f)]
+    [InlineData(4.5f, 30f)]
+    [InlineData(11.21f, 30f)]
+    [InlineData(16.9f, 15f)]
+    public void HostAndNativeVotingShareTheSameDeadline(float elapsed, float configured)
+    {
+        var aligned = SHRBalancerVotes.AlignVoteDeadline(elapsed, configured);
+        Assert.InRange(aligned.Remaining, configured - 1f, configured);
+        Assert.Equal(aligned.Total, elapsed + aligned.Remaining, 4);
+        foreach (float advance in new[] { 0f, 1.1f, 5f, configured })
+            Assert.Equal(Math.Max(0f, aligned.Remaining - advance),
+                Math.Max(0f, aligned.Total - elapsed - advance), 4);
+    }
+
+    [Theory]
     [InlineData(32f, 10, 30f, 52)]
     [InlineData(100f, 15, 30f, 115)]
     [InlineData(32.2f, 10, 30f, 53)]
     [InlineData(10f, 10, 36.5f, 37)]
     [InlineData(0f, 0, 0f, 1)]
+    [InlineData(-4.5f, 0, 36.5f, 37)]
     public void NativeTimerIncludesElapsedMeetingTime(float elapsed, int discussion, float remaining, int expected)
         => Assert.Equal(expected, SHRBalancerVotes.VotingTimeForElapsed(elapsed, discussion, remaining));
 

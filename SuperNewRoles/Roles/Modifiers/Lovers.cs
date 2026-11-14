@@ -4,6 +4,7 @@ using System.Linq;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability;
 using UnityEngine;
 
@@ -151,8 +152,8 @@ public class LoversAbility : AbilityBase
     {
         Logger.Info($"OnDie: {data.player.name}");
         Logger.Info($"Dead: {ExPlayerControl.LocalPlayer.IsDead()}");
-        if (!Player.AmOwner) return;
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) ? AmongUsClient.Instance?.AmHost != true : !Player.AmOwner) return;
+        if (Player.IsDead()) return;
         if (IsCoupleWith(data.player))
         {
             // バスカーの偽装死亡中は心中しない
@@ -171,15 +172,14 @@ public class LoversAbility : AbilityBase
                 return;
             }
 
-            if (ExileController.Instance != null)
-                ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.LoversSuicideMurderWithoutDeadbody);
-            else
-                ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.LoversSuicide);
+            var death = ExileController.Instance != null ? CustomDeathType.LoversSuicideMurderWithoutDeadbody : CustomDeathType.LoversSuicide;
+            if (ModeManager.IsMode(ModeId.SuperHostRoles)) Player.CustomDeath(death, source: Player);
+            else Player.RpcCustomDeath(death);
         }
     }
     public bool IsCoupleWith(ExPlayerControl player)
     {
-        return couple.lovers.Any(l => l.Player == player);
+        return couple?.lovers?.Any(l => l.Player == player) == true;
     }
 }
 

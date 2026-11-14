@@ -50,6 +50,7 @@ public class NunAbility : CustomButtonBase
         AirshipStatus airshipStatus = GameObject.FindObjectOfType<AirshipStatus>();
         if (airshipStatus && airshipStatus.GapPlatform != null)
         {
+            SHRNunNotice.Show(airshipStatus.GapPlatform.transform.position);
             if (ModeManager.IsMode(ModeId.SuperHostRoles)) SHRNunPlatform.Cancel();
             airshipStatus.GapPlatform.StopAllCoroutines();
             airshipStatus.GapPlatform.StartCoroutine(NotMoveUsePlatform(airshipStatus.GapPlatform, startIsLeft, movingTargetId).WrapToIl2Cpp());

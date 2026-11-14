@@ -1,17 +1,39 @@
 using AmongUs.GameOptions;
 using SuperNewRoles.Mode;
 using SuperNewRoles.Roles;
+using SuperNewRoles.HelpMenus;
 using Xunit;
 
 namespace SuperNewRoles.Tests;
 
 public class SHRBansheeTests
 {
+    [Theory]
+    [InlineData(false, true, 10f, true, 0f, 10f)]
+    [InlineData(true, true, 10f, true, 0f, 0f)]
+    [InlineData(true, true, 0f, true, 20f, 0f)]
+    [InlineData(true, false, 0f, true, 20f, 20f)]
+    [InlineData(true, true, 8f, false, 0f, 8f)]
+    [InlineData(false, false, 0f, false, 0f, 0f)]
+    public void KillInputShowsTheNextAvailableActionWithoutBlockingAnIndependentCooldown(
+        bool normalKill, bool canRelease, float release, bool canKill, float kill, float expected)
+        => Assert.Equal(expected, SHRBansheeAbility.InputCooldown(normalKill, canRelease, release, canKill, kill));
+
+    [Theory]
+    [InlineData(false, "Banshee.Description.SHR")]
+    [InlineData(true, "Banshee.Description.SHR.NormalKill")]
+    public void HelpAndRoleInfoSelectTheDescriptionForTheNormalKillOption(bool enabled, string expected)
+        => Assert.Equal(expected, RoleDetailMenu.GetDescriptionKey("Banshee", true, _ => true, enabled));
+
     [Fact]
-    public void BansheeUsesShapeshifterControls()
+    public void NormalModeKeepsItsExistingDescriptionEvenWithNormalKillEnabled()
+        => Assert.Equal("Banshee.Description", RoleDetailMenu.GetDescriptionKey("Banshee", false, _ => true, true));
+
+    [Fact]
+    public void BansheeUsesPhantomControls()
     {
         Assert.True(SHRRoleTypes.HasImplementedSupport(RoleId.Banshee));
-        Assert.Equal(RoleTypes.Shapeshifter, SHRRoleTypes.GetInitialRole(RoleId.Banshee));
+        Assert.Equal(RoleTypes.Phantom, SHRRoleTypes.GetInitialRole(RoleId.Banshee));
     }
 
     [Fact]

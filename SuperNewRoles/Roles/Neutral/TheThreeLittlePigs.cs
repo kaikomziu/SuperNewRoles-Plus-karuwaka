@@ -6,6 +6,7 @@ using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles.Ability;
 using UnityEngine;
@@ -101,6 +102,13 @@ internal sealed class TheThreeLittlePigs : TeamRoleBase<TheThreeLittlePigs>
     public static bool IsLittlePig(ExPlayerControl p)
         => p != null && (p.Role is RoleId.TheFirstLittlePig or RoleId.TheSecondLittlePig or RoleId.TheThirdLittlePig);
 
+    internal static KnowOtherAbility CreateTeamKnowledge()
+    {
+        KnowOtherAbility ability = null;
+        ability = new KnowOtherAbility(target => IsInSameTeam(target, ability.Player), () => true);
+        return ability;
+    }
+
     public static bool IsInSameTeam(ExPlayerControl a, ExPlayerControl b)
     {
         if (a == null || b == null) return false;
@@ -128,7 +136,7 @@ internal sealed class TheFirstLittlePig : RoleBase<TheFirstLittlePig>
     public override RoleId Role { get; } = RoleId.TheFirstLittlePig;
     public override Color32 RoleColor { get; } = TheThreeLittlePigs.Instance.RoleColor;
     public override List<Func<AbilityBase>> Abilities { get; } = [
-        () => new KnowOtherAbility((player) => TheThreeLittlePigs.IsInSameTeam(player, ExPlayerControl.LocalPlayer), () => true),
+        () => TheThreeLittlePigs.CreateTeamKnowledge(),
         () => new CustomTaskAbility(
             isTaskTrigger: () => true,
             countsForCrewWin: () => false,
@@ -151,7 +159,7 @@ internal sealed class TheSecondLittlePig : RoleBase<TheSecondLittlePig>
     public override RoleId Role { get; } = RoleId.TheSecondLittlePig;
     public override Color32 RoleColor { get; } = TheThreeLittlePigs.Instance.RoleColor;
     public override List<Func<AbilityBase>> Abilities { get; } = [
-        () => new KnowOtherAbility((player) => TheThreeLittlePigs.IsInSameTeam(player, ExPlayerControl.LocalPlayer), () => true),
+        () => TheThreeLittlePigs.CreateTeamKnowledge(),
         () => new CustomTaskAbility(
             isTaskTrigger: () => true,
             countsForCrewWin: () => false,
@@ -174,7 +182,7 @@ internal sealed class TheThirdLittlePig : RoleBase<TheThirdLittlePig>
     public override RoleId Role { get; } = RoleId.TheThirdLittlePig;
     public override Color32 RoleColor { get; } = TheThreeLittlePigs.Instance.RoleColor;
     public override List<Func<AbilityBase>> Abilities { get; } = [
-        () => new KnowOtherAbility((player) => TheThreeLittlePigs.IsInSameTeam(player, ExPlayerControl.LocalPlayer), () => true),
+        () => TheThreeLittlePigs.CreateTeamKnowledge(),
         () => new CustomTaskAbility(
             isTaskTrigger: () => true,
             countsForCrewWin: () => false,
@@ -199,6 +207,14 @@ internal sealed class FirstLittlePigFlashAbility : AbilityBase
 {
     private float _timer;
 
+    public override void AttachToAlls()
+    {
+        base.AttachToAlls();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true
+            && SHRPlayerOptions.IsVanillaGuest(Player.Player))
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+    }
+
     public override void AttachToLocalPlayer()
     {
         _timer = 0f;
@@ -207,7 +223,10 @@ internal sealed class FirstLittlePigFlashAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
+        if (Player.IsDead()) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)
+            && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started
+                || AmongUsClient.Instance.IsGameOver || SHRAntiBlackout.Active)) return;
         if (FastDestroyableSingleton<HudManager>.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null) return;
 
         _timer -= Time.deltaTime;
@@ -220,7 +239,8 @@ internal sealed class FirstLittlePigFlashAbility : AbilityBase
 
         if (IsTaskConditionMet())
         {
-            FlashHandler.ShowFlash(new Color32(245, 95, 71, byte.MaxValue), 2.5f);
+            if (Player.AmOwner) FlashHandler.ShowFlash(new Color32(245, 95, 71, byte.MaxValue), 2.5f);
+            else SHRCrewRoleAbility.Flash(Player.Player, 2.5f);
         }
     }
 
@@ -256,12 +276,21 @@ internal sealed class SecondLittlePigGuardAbility : AbilityBase, IAbilityCount
 
     private void OnTryKill(TryKillEventData data)
     {
+        bool shr = ModeManager.IsMode(ModeId.SuperHostRoles);
+        if (shr && AmongUsClient.Instance?.AmHost != true) return;
         if (data.RefTarget != Player) return;
         if (!HasCount) return;
         if (!IsTaskConditionMet()) return;
 
         Count--;
         data.RefSuccess = false;
+        if (shr)
+        {
+            RpcSHRGuardCount(this, Count);
+            SHRKillRequests.SetRemainingCooldown(data.Killer.Player, SHRPlayerOptions.KillCooldown(data.Killer), Player.Player);
+            StuntmanAbility.RpcSHRShieldFeedback(data.Killer, Player);
+            return;
+        }
         if (data.Killer.AmOwner || ExPlayerControl.LocalPlayer.IsDead())
             data.RefTarget.Player.ShowFailedMurder();
         if (data.Killer.AmOwner)
@@ -272,6 +301,12 @@ internal sealed class SecondLittlePigGuardAbility : AbilityBase, IAbilityCount
     {
         int completed = ModHelpers.TaskCompletedData(Player.Data).completed;
         return completed >= _needTasks;
+    }
+
+    [CustomRPC]
+    public static void RpcSHRGuardCount(SecondLittlePigGuardAbility ability, int remaining)
+    {
+        if (ability != null) ability.Count = Math.Max(0, remaining);
     }
 }
 
@@ -298,6 +333,8 @@ internal sealed class ThirdLittlePigCounterAbility : AbilityBase, IAbilityCount
 
     private void OnTryKill(TryKillEventData data)
     {
+        bool shr = ModeManager.IsMode(ModeId.SuperHostRoles);
+        if (shr && AmongUsClient.Instance?.AmHost != true) return;
         if (data.RefTarget != Player) return;
         if (!HasCount) return;
         if (!IsTaskConditionMet()) return;
@@ -305,6 +342,7 @@ internal sealed class ThirdLittlePigCounterAbility : AbilityBase, IAbilityCount
         // Block incoming kill
         Count--;
         data.RefSuccess = false;
+        if (shr) RpcSHRCounterCount(this, Count);
 
         // Counter-kill the attacker (host only to avoid duplicate RPC spam)
         if (AmongUsClient.Instance.AmHost && data.Killer != null && data.Killer.IsAlive())
@@ -312,6 +350,8 @@ internal sealed class ThirdLittlePigCounterAbility : AbilityBase, IAbilityCount
             data.Killer.RpcCustomDeath(CustomDeathType.Suicide);
             FinalStatusManager.RpcSetFinalStatus(data.Killer, FinalStatus.TheThirdLittlePigCounterKill);
         }
+
+        if (shr) return;
 
         if (data.Killer.AmOwner || ExPlayerControl.LocalPlayer.IsDead())
             data.RefTarget.Player.ShowFailedMurder();
@@ -323,6 +363,12 @@ internal sealed class ThirdLittlePigCounterAbility : AbilityBase, IAbilityCount
     {
         int completed = ModHelpers.TaskCompletedData(Player.Data).completed;
         return completed >= _needTasks;
+    }
+
+    [CustomRPC]
+    public static void RpcSHRCounterCount(ThirdLittlePigCounterAbility ability, int remaining)
+    {
+        if (ability != null) ability.Count = Math.Max(0, remaining);
     }
 }
 

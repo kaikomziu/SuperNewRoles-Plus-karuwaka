@@ -1,5 +1,6 @@
 using System;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Roles.Neutral;
 using SuperNewRoles.Events;
@@ -22,6 +23,13 @@ public class ShermansServantAbility : AbilityBase
     // ShermansServant specific variables
     private bool _isTransformed = false;
     private OrientalShamanAbility _orientalShamanAbility = null;
+    internal ExPlayerControl Master => _orientalShamanAbility?.Player;
+    internal bool CanTransformSHR => Player.IsAlive() && Master?.IsAlive() == true;
+    internal void ToggleSHRTransform()
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !CanTransformSHR) return;
+        if (_isTransformed) EndTransform(); else StartTransform();
+    }
 
     public ShermansServantAbility(ShermansServantData data)
     {
@@ -31,6 +39,7 @@ public class ShermansServantAbility : AbilityBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
     }
 
@@ -55,10 +64,13 @@ public class ShermansServantAbility : AbilityBase
         Player.AttachAbility(_knowOtherAbility, new AbilityParentAbility(this));
 
         SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
     }
 
     private void OnWrapUp(WrapUpEventData data)
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true) return;
         if (_isTransformed)
             EndTransform();
     }
@@ -75,6 +87,8 @@ public class ShermansServantAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started
+            || AmongUsClient.Instance.IsGameOver || HudManager.Instance?.IsIntroDisplayed != false || SHRAntiBlackout.Active)) return;
         // OrientalShamanが死んだ場合、ShermansServantも死ぬ
         if (Player.IsDead()) return;
         if (_orientalShamanAbility != null && _orientalShamanAbility.Player != null && _orientalShamanAbility.Player.IsAlive()) return;
@@ -107,6 +121,13 @@ public class ShermansServantAbility : AbilityBase
     [CustomRPC]
     public void RpcTransform(bool transform)
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            _isTransformed = transform && Master != null;
+            if (Player.IsDead()) Player.Player.Shapeshift(Player.Player, false);
+            else if (AmongUsClient.Instance?.AmHost == true) Player.Player.RpcShapeshift(_isTransformed ? Master.Player : Player.Player, false);
+            return;
+        }
         // 変身処理の実装
         if (transform && _orientalShamanAbility != null)
         {

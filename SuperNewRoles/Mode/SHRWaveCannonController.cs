@@ -26,9 +26,15 @@ public sealed class SHRWaveCannonController
     private Vector2 origin;
     private Vector2 lockPosition;
     private bool facingLeft;
+    private bool superBeam;
     private float nextSnapAt;
     private readonly HashSet<byte> attemptedTargets = new();
     public bool Busy => phase != 0;
+    internal float Remaining => Mathf.Max(0f, (Busy ? transitionAt : readyAt) - Time.unscaledTime);
+    internal float InputCooldown => InputCooldownFor(phase, Remaining, ability.DefaultTimer);
+    internal static float InputCooldownFor(byte currentPhase, float remaining, float cooldown)
+        => Math.Max(0f, remaining) + (currentPhase == 0 ? 0f : Math.Max(0f, cooldown))
+            + (currentPhase == 1 ? BeamDuration : 0f);
     public bool ApplyingBeamDamage { get; private set; }
     public bool CanStart => !Busy && Time.unscaledTime >= readyAt
         && SHRAbilityTriggerPatches.CanActivate(Player.Player);
@@ -48,6 +54,22 @@ public sealed class SHRWaveCannonController
     private static readonly Dictionary<byte, DisplayState> Displays = new();
 
     public SHRWaveCannonController(WaveCannonAbility ability) => this.ability = ability;
+
+    internal void MakeReadyFromBullet()
+    {
+        if (Busy) return;
+        readyAt = Time.unscaledTime;
+        Player.GetAbility<SHRAbilityTriggerAbility>()?.ResetCooldown(Time.unscaledTime, 0f);
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: 0.001f, resetAbility: true);
+    }
+
+    internal void ResetAfterKill()
+    {
+        if (Busy) return;
+        readyAt = Time.unscaledTime + ability.DefaultTimer;
+        Player.GetAbility<SHRAbilityTriggerAbility>()?.ResetCooldown(Time.unscaledTime, ability.DefaultTimer);
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: ability.DefaultTimer, resetAbility: true);
+    }
 
     public static bool IsDisplaying(byte id) => Displays.ContainsKey(id);
 
@@ -74,7 +96,7 @@ public sealed class SHRWaveCannonController
     internal static bool IsBeamHit(float deltaX, float deltaY, bool left)
         => (left ? -deltaX : deltaX) > 0f && Math.Abs(deltaY) <= BeamHalfWidth;
 
-    internal static string FormatBeamName(string color, bool charging, bool left, bool self)
+    internal static string FormatBeamName(string color, bool charging, bool left, bool self, bool wide = false)
     {
         if (charging)
         {
@@ -84,6 +106,7 @@ public sealed class SHRWaveCannonController
         }
         string star = $"<voffset=0.35em><size=800%><color=#{color}>★</color></size></voffset>";
         string beam = "<#00CFFF>━━━━━━━</color>";
+        if (wide) beam = "<size=200%>" + beam + "</size>";
         string blank = "<size=1200%>　</size>";
         string starAndBlank = left ? star + blank : blank + star;
         string line = left ? beam + beam + starAndBlank : starAndBlank + beam + beam;
@@ -111,14 +134,16 @@ public sealed class SHRWaveCannonController
         lockPosition = Player.Player.transform.position;
         facingLeft = Player.cosmetics.FlipX;
         phase = 1;
-        transitionAt = Time.unscaledTime + Mathf.Max(0f, WaveCannon.WaveCannonDuration);
+        float charge = Mathf.Max(0f, ability.EffectDuration);
+        transitionAt = Time.unscaledTime + charge;
+        superBeam = ability.bullet != null;
         originalKillReadyAt = Time.unscaledTime + SHRKillRequests.RemainingCooldown(Player.Player);
         attemptedTargets.Clear();
         Player.GetAbility<SHRAbilityTriggerAbility>()?.ResetCooldown(Time.unscaledTime,
-            WaveCannon.WaveCannonDuration + BeamDuration + ability.DefaultTimer);
+            charge + BeamDuration + ability.DefaultTimer);
         RpcDisplay(Player, phase, facingLeft, lockPosition);
         SHRKillRequests.SetRemainingCooldown(Player.Player, 60f);
-        SHRPlayerOptions.Send(Player.Player, abilityCooldown: WaveCannon.WaveCannonDuration + BeamDuration + ability.DefaultTimer,
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: charge + BeamDuration + ability.DefaultTimer,
             resetAbility: true);
         Logger.Debug($"Charge player={Player.PlayerId} origin={origin} left={facingLeft}", "SHR.WaveCannon");
         return true;
@@ -144,7 +169,12 @@ public sealed class SHRWaveCannonController
             phase = 2;
             facingLeft = Player.cosmetics.FlipX;
             transitionAt = Time.unscaledTime + BeamDuration;
+            var loadedBullet = ability.bullet;
             RpcDisplay(Player, phase, facingLeft, lockPosition);
+            if (loadedBullet != null)
+            {
+                WaveCannonAbility.RpcBulletSuicide(loadedBullet);
+            }
             Logger.Debug($"Fire player={Player.PlayerId} left={facingLeft}", "SHR.WaveCannon");
         }
         if (phase != 2) return;
@@ -160,10 +190,13 @@ public sealed class SHRWaveCannonController
                 || !target.IsAlive() || attemptedTargets.Contains(target.PlayerId)) continue;
             if (!ability.friendlyFire && target.IsImpostor()) continue;
             Vector2 delta = target.Player.GetTruePosition() - origin;
-            if (!IsBeamHit(delta.x, delta.y, facingLeft)) continue;
+            bool hit = superBeam ? ability.WaveCannonObject?.HitColliders?.Any(collider => collider != null
+                && collider.gameObject.activeInHierarchy && collider.IsTouching(target.Player.Collider)) == true
+                : IsBeamHit(delta.x, delta.y, facingLeft);
+            if (!hit) continue;
             attemptedTargets.Add(target.PlayerId);
             ApplyingBeamDamage = true;
-            try { SHRMurderSync.Murder(Player, target, explosion: true, finalStatus: FinalStatus.WaveCannon); }
+            try { SHRMurderSync.Murder(Player, target, explosion: true, finalStatus: FinalStatus.WaveCannon, bypassGuards: superBeam); }
             finally { ApplyingBeamDamage = false; }
         }
     }
@@ -191,7 +224,7 @@ public sealed class SHRWaveCannonController
     public static void RpcRequestFire(ExPlayerControl source)
     {
         if (AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost
-            && ModeManager.IsMode(ModeId.SuperHostRoles) && source?.Role == RoleId.WaveCannon)
+            && ModeManager.IsMode(ModeId.SuperHostRoles) && source?.Role is RoleId.WaveCannon or RoleId.WaveCannonJackal)
             source.GetAbility<WaveCannonAbility>()?.SHRController?.TryStart();
     }
 
@@ -232,7 +265,11 @@ public sealed class SHRWaveCannonController
                     var visual = WaveCannonObjectBase.SpawnFromType(wave.Type, wave, left, anchor);
                     wave.SpawnedWaveCannonObject(visual);
                 }
-                if (phase == 2) wave.WaveCannonObject?.OnShoot();
+                if (phase == 2)
+                {
+                    wave.WaveCannonObject?.OnShoot();
+                    wave.bullet = null;
+                }
             }
             if (source.AmOwner) source.Player.SetKillTimer(60f);
         }
@@ -243,7 +280,8 @@ public sealed class SHRWaveCannonController
             if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
             string name = phase == 0
                 ? viewer.PlayerId == source.PlayerId ? SHRRoleNameDisplay.GetSelfDisplayName(source.Player) : source.Data.PlayerName
-                : FormatBeamName(color, phase == 1, left, viewer.PlayerId == source.PlayerId);
+                : FormatBeamName(color, phase == 1, left, viewer.PlayerId == source.PlayerId,
+                    source.GetAbility<WaveCannonAbility>()?.WaveCannonObject is WaveCannonObjectBullet);
             source.Player.RpcSetNamePrivate(name, viewer);
         }
     }

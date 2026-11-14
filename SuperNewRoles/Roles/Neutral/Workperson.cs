@@ -54,14 +54,20 @@ public class WorkpersonAbility : AbilityBase
     }
     public override void AttachToLocalPlayer()
     {
+        if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles)) return;
         SubscribeWithAbility(TaskCompleteEvent.Instance, OnTaskComplete);
+    }
+    public override void AttachToAlls()
+    {
+        if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            SubscribeWithAbility(TaskCompleteEvent.Instance, OnTaskComplete);
     }
     private void OnTaskComplete(TaskCompleteEventData data)
     {
-        if (data.player.PlayerId != PlayerControl.LocalPlayer.PlayerId) return;
-        if (ExPlayerControl.LocalPlayer.IsTaskComplete())
+        if (data.player != Player.Player) return;
+        if (Player.IsTaskComplete())
         {
-            if (_needAliveToWin && !ExPlayerControl.LocalPlayer.IsAlive()) return;
+            if (_needAliveToWin && !Player.IsAlive()) return;
             EndGamer.RpcEndGameWithWinner(CustomGameOverReason.WorkpersonWin, WinType.SingleNeutral, [Player], Workperson.Instance.RoleColor, "Workperson", string.Empty);
         }
     }

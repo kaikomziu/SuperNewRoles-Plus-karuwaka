@@ -13,7 +13,7 @@ public static class SHRVentRecovery
     private sealed record Recovery(PlayerControl Player, PlayerPhysics Physics, int GameId, int VentId);
     private static readonly Dictionary<byte, Recovery> Pending = new();
 
-    internal static bool UsesOwnerReplay(RoleId role) => role is RoleId.ToiletFan or RoleId.Technician
+    internal static bool UsesOwnerReplay(RoleId role) => role is RoleId.ToiletFan or RoleId.Technician or RoleId.ShermansServant or RoleId.Squid or RoleId.VentTrapper or RoleId.JumpDancer
         || SHRCrewBoostAbility.UsesEngineer(role) || SHRCrewActionAbility.UsesEngineer(role);
 
     internal static void WriteOwnerReplay(Action<RpcCalls> write)
@@ -44,6 +44,7 @@ public static class SHRVentRecovery
             Send(recovery, recovery.Player, false);
             RestoreHostState(recovery);
             SHRCrewRoleAbility.RefreshVentCooldown(recovery.Player);
+            ((ExPlayerControl)recovery.Player).GetAbility<SHRShamanAbility>()?.TrySuicideFromVent();
         }, 0.8f, "SHR vent recovery exit");
         new LateTask(() =>
         {

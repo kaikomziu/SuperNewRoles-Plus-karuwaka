@@ -14,7 +14,7 @@ public static class SHRMurderSync
         => MurderResultFlags.DecisionByHost | (protectedByGuardian
             ? MurderResultFlags.FailedProtected : MurderResultFlags.Succeeded);
 
-    public static void Murder(ExPlayerControl source, ExPlayerControl target, bool explosion = false, FinalStatus? finalStatus = null)
+    public static void Murder(ExPlayerControl source, ExPlayerControl target, bool explosion = false, FinalStatus? finalStatus = null, bool bypassGuards = false)
     {
         var client = AmongUsClient.Instance;
         if (client == null || !UsesVanillaResult(CustomOptions.Categories.Categories.ModeOption, client.AmHost)
@@ -22,15 +22,18 @@ public static class SHRMurderSync
             || target.Data.Disconnected || target.Data.IsDead) return;
 
         bool suicide = source == target;
+        if (!suicide && !bypassGuards && SHRVentTrapEffects.IsStunned(source.Player)) return;
+        if (!suicide && !bypassGuards && SHRJumpDancerAbility.IsJumping(source.Player)) return;
+        if (!suicide && !bypassGuards && Roles.Crewmate.SquidSharedState.IsNoKillActive(source)) return;
         if (!suicide && !explosion && !finalStatus.HasValue
             && Patches.SetTargetPatch.IsMadKillerTeammate(source, target)) return;
         if (SHRWaveCannonController.BlocksAttack(SHRWaveCannonController.IsProtected(target), suicide, CustomDeathType.Kill)) return;
-        if (!suicide && !TryKillEvent.Invoke(source, ref target).RefSuccess) return;
+        if (!suicide && !bypassGuards && !TryKillEvent.Invoke(source, ref target).RefSuccess) return;
         if (target?.Player == null || target.Data == null || target.Data.Disconnected || target.Data.IsDead) return;
         if (source != target && !explosion && !finalStatus.HasValue
             && Patches.SetTargetPatch.IsMadKillerTeammate(source, target)) return;
         if (SHRWaveCannonController.BlocksAttack(SHRWaveCannonController.IsProtected(target), source == target, CustomDeathType.Kill)) return;
-        var flags = ResultFlags(!suicide && target.Player.protectedByGuardianThisRound);
+        var flags = ResultFlags(!suicide && !bypassGuards && target.Player.protectedByGuardianThisRound);
         PlayerControl actor = explosion ? target.Player : source.Player;
         if (flags.HasFlag(MurderResultFlags.Succeeded) && SHRPrivatePlayerEffects.IsHidden(target))
             SHRPrivatePlayerEffects.HideInVent(target, false);

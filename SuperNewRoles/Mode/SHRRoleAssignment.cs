@@ -42,9 +42,10 @@ public static class SHRRoleAssignment
         if (!unmoddedViewer) return vanillaRole;
         if (isSelf && unmoddedSubject)
             return SHRRoleTypes.GetInitialRole(customRole) ?? vanillaRole;
-        if ((viewerRole == RoleId.Jackal || SHRCrewRoleAbility.HasCrewImpostorControls(viewerRole)) && subjectIsImpostor)
+        if ((viewerRole == RoleId.Jackal || SHRCrewRoleAbility.HasCrewImpostorControls(viewerRole) || SHRNeutralRoleAbility.UsesImpostorControls(viewerRole)
+            || SHRHackerMadmateAbility.HasImpostorControls(viewerRole)) && subjectIsImpostor)
             return RoleTypes.Scientist;
-        if (unmoddedSubject && (customRole == RoleId.Jackal || SHRCrewRoleAbility.HasCrewImpostorControls(customRole)))
+        if (unmoddedSubject && (customRole == RoleId.Jackal || SHRCrewRoleAbility.HasCrewImpostorControls(customRole) || SHRNeutralRoleAbility.UsesImpostorControls(customRole)))
             return RoleTypes.Scientist;
         return vanillaRole;
     }
@@ -56,100 +57,44 @@ public static class SHRRoleAssignment
         SendTables(unmodded: false);
     }
 
+    internal static void RefreshChangedRole(ExPlayerControl subject)
+    {
+        if (Capturing || AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || subject?.Data == null || subject.IsDead() || subject.Data.Disconnected) return;
+        bool impostor = subject.roleBase.AssignedTeam == AssignedTeamType.Impostor || SHRCatSupport.IsImpostorTeam(subject);
+        RoleTypes canonical = impostor ? RoleTypes.Impostor : RoleTypes.Crewmate;
+        VanillaRoles[subject.PlayerId] = canonical;
+        foreach (var viewer in PlayerControl.AllPlayerControls.ToArray())
+        {
+            if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
+            var role = GetViewRole(subject.Role, canonical, viewer == subject.Player, IsUnmodded(subject.Player),
+                ((ExPlayerControl)viewer).Role, true, impostor);
+            if (viewer == subject.Player || subject.Role == RoleId.SchrodingersCat || ((ExPlayerControl)viewer).Role == RoleId.SchrodingersCat)
+                role = SHRMeetingChat.GetCurrentViewRole(viewer, subject.Player);
+            SHRTestRoleAbility.SendRoleView(subject.Player, viewer, role);
+        }
+        if (SHRPlayerOptions.IsVanillaGuest(subject.Player))
+            foreach (var other in PlayerControl.AllPlayerControls.ToArray())
+            {
+                if (other == subject.Player || other?.Data == null || other.Data.Disconnected) continue;
+                ExPlayerControl ex = other;
+                RoleTypes otherCanonical = VanillaRoles.TryGetValue(other.PlayerId, out var saved) ? saved
+                    : ex.roleBase.AssignedTeam == AssignedTeamType.Impostor ? RoleTypes.Impostor : RoleTypes.Crewmate;
+                var role = subject.Role is RoleId.SchrodingersCat or RoleId.Safecracker ? SHRMeetingChat.GetCurrentViewRole(subject.Player, other)
+                    : GetViewRole(ex.Role, otherCanonical, false, IsUnmodded(other), subject.Role, true, ex.roleBase.AssignedTeam == AssignedTeamType.Impostor);
+                SHRTestRoleAbility.SendRoleView(other, subject.Player, role);
+            }
+        SHRPlayerOptions.Send(subject.Player, killCooldown: SHRKillRequests.RemainingCooldown(subject.Player), resetKill: true, resetAbility: true);
+        SHRRoleNameDisplay.Refresh();
+    }
+
     public static void Complete()
     {
         try
         {
             SendTables(unmodded: true);
-            ScheduleIntroCompletion();
         }
         finally { Capturing = false; }
-    }
-
-    private static void ScheduleIntroCompletion()
-    {
-        var client = AmongUsClient.Instance;
-        if (!Capturing || client == null || !client.AmHost) return;
-        int generation = assignmentGeneration;
-        int gameId = client.GameId;
-        bool IsCurrent() => generation == assignmentGeneration && AmongUsClient.Instance != null
-            && AmongUsClient.Instance.AmHost && AmongUsClient.Instance.GameId == gameId
-            && ModeManager.IsMode(ModeId.SuperHostRoles);
-
-        foreach (var viewer in PlayerControl.AllPlayerControls.ToArray())
-        {
-            if (viewer == null || viewer.AmOwner || viewer.Data == null || viewer.Data.Disconnected) continue;
-            int viewerId = client.GetClientIdFromCharacter(viewer);
-            if (viewerId < 0 || !VanillaRoles.TryGetValue(viewer.PlayerId, out var vanilla)) continue;
-            var custom = ((ExPlayerControl)viewer)?.Role ?? RoleId.None;
-            bool unmodded = IsUnmodded(viewer);
-            var role = GetViewRole(custom, vanilla, true, unmodded, custom, unmodded,
-                RoleManager.Instance.GetRole(vanilla)?.TeamType == RoleTeamTypes.Impostor);
-
-            new LateTask(() =>
-            {
-                if (!IsCurrent() || viewer == null || viewer.Data == null || viewer.Data.Disconnected) return;
-                new LateTask(() =>
-                {
-                    if (IsCurrent() && viewer != null) SendPlayerInformation(viewer, viewerId, temporarilyDisconnected: false);
-                }, 0.5f, "SHR restore intro player information");
-                SendPlayerInformation(viewer, viewerId, temporarilyDisconnected: true);
-                new LateTask(() =>
-                {
-                    if (!IsCurrent() || viewer == null || viewer.Data == null || viewer.Data.Disconnected) return;
-                    var writer = AmongUsClient.Instance.StartRpcImmediately(viewer.NetId,
-                        (byte)RpcCalls.SetRole, SendOption.Reliable, viewerId);
-                    new RpcSetRoleMessage(viewer.NetId, role, true).SerializeRpcValues(writer);
-                    AmongUsClient.Instance.FinishRpcImmediately(writer);
-                    Logger.Debug($"Intro completion sent viewer={viewer.PlayerId} role={role}", "SHR.Assign");
-                }, 0.25f, "SHR complete native intro assignment");
-            }, 0.25f, "SHR prepare native intro completion");
-        }
-    }
-
-    private static void SendPlayerInformation(PlayerControl viewer, int viewerId, bool temporarilyDisconnected)
-    {
-        foreach (var player in GameData.Instance.AllPlayers)
-        {
-            if (player == null || player.Role == null) continue;
-            var writer = MessageWriter.Get(SendOption.Reliable);
-            bool disconnected = player.Disconnected;
-            var originalRole = player.Role;
-            try
-            {
-                writer.StartMessage(Tags.GameDataTo);
-                writer.Write(AmongUsClient.Instance.GameId);
-                writer.WritePacked(viewerId);
-                writer.StartMessage(1);
-                writer.WritePacked(player.NetId);
-                if (temporarilyDisconnected) player.Disconnected = true;
-                var subject = player.Object;
-                if (subject != null && VanillaRoles.TryGetValue(player.PlayerId, out var vanilla))
-                {
-                    var viewerRole = ((ExPlayerControl)viewer)?.Role ?? RoleId.None;
-                    var role = GetViewRole(((ExPlayerControl)subject)?.Role ?? RoleId.None, vanilla,
-                        subject.PlayerId == viewer.PlayerId, IsUnmodded(subject), viewerRole,
-                        IsUnmodded(viewer), RoleManager.Instance.GetRole(vanilla)?.TeamType == RoleTeamTypes.Impostor);
-                    player.Role = RoleManager.Instance.GetRole(role);
-                }
-                try { player.Serialize(writer, false); }
-                finally
-                {
-                    player.Disconnected = disconnected;
-                    player.Role = originalRole;
-                }
-                writer.EndMessage();
-                writer.EndMessage();
-                AmongUsClient.Instance.SendOrDisconnect(writer);
-            }
-            finally
-            {
-                player.Disconnected = disconnected;
-                player.Role = originalRole;
-                writer.Recycle();
-            }
-        }
-        Logger.Debug($"Intro player information viewerClient={viewerId} temporary={temporarilyDisconnected}", "SHR.Assign");
     }
 
     private static void SendTables(bool unmodded)
@@ -164,6 +109,7 @@ public static class SHRRoleAssignment
             int viewerId = client.GetClientIdFromCharacter(viewer);
             if (viewerId < 0) continue;
             RoleId viewerRole = ((ExPlayerControl)viewer)?.Role ?? RoleId.None;
+            Logger.Info($"Initial assignment viewer={viewer.PlayerId} name={viewer.Data.PlayerName} color={viewer.Data.DefaultOutfit.ColorId} platform={client.GetClientFromCharacter(viewer)?.PlatformData?.Platform} unmodded={unmodded}", "SHR.Assign");
             MessageWriter writer = null;
             int count = 0;
             try
@@ -190,7 +136,7 @@ public static class SHRRoleAssignment
                     writer.StartMessage((byte)GameDataTypes.RpcFlag);
                     writer.WritePacked(subject.NetId);
                     writer.Write((byte)RpcCalls.SetRole);
-                    new RpcSetRoleMessage(subject.NetId, role, true).SerializeRpcValues(writer);
+                    new RpcSetRoleMessage(subject.NetId, role, false).SerializeRpcValues(writer);
                     writer.EndMessage();
                     count++;
                     Logger.Debug($"Initial role subject={subject.PlayerId} viewer={viewer.PlayerId} role={role}", "SHR.Assign");

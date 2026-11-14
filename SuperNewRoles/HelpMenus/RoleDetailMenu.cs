@@ -10,10 +10,13 @@ namespace SuperNewRoles.HelpMenus;
 
 public static class RoleDetailMenu
 {
-    internal static string GetDescriptionKey(string roleName, bool shrMode, System.Func<string, bool> hasTranslation)
+    internal static string GetDescriptionKey(string roleName, bool shrMode, System.Func<string, bool> hasTranslation, bool? normalKill = null)
     {
         string normal = $"{roleName}.Description";
         string shr = $"{normal}.SHR";
+        if (shrMode && roleName == nameof(RoleId.Banshee)
+            && (normalKill ?? SuperNewRoles.Roles.Impostor.Banshee.BansheeCanNormalKill) && hasTranslation(shr + ".NormalKill"))
+            return shr + ".NormalKill";
         return shrMode && hasTranslation(shr) ? shr : normal;
     }
 

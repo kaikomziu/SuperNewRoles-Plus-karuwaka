@@ -101,7 +101,7 @@ public class InvisibleAbility : CustomButtonBase, IButtonEffect
                 bool lighterActive = observer.GetAbility<SuperNewRoles.Mode.SHRCrewBoostAbility>()?.Active == true && observer.Role == RoleId.Lighter
                     || observer.GetAbility<LighterAbility>()?.isEffectActive == true;
                 return SuperNewRoles.Mode.SHRPrivatePlayerEffects.ScientistShouldHide(viewer == player.Player,
-                    SuperNewRoles.Mode.SHRPlayerOptions.IsVanillaGuest(viewer), observer.IsImpostor(), observer.IsDead(), canLighterSeeScientist, lighterActive);
+                    SuperNewRoles.Mode.SHRPlayerOptions.IsVanillaGuest(viewer), observer.IsImpostor(), observer.IsDead(), canLighterSeeScientist, lighterActive, player.IsImpostor());
             });
     }
 

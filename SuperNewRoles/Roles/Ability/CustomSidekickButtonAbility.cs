@@ -168,6 +168,8 @@ public class CustomSidekickButtonAbility : TargetCustomButtonBase
             SuperNewRoles.Mode.SHRMadKillerSupport.OnCreated(player);
         if (SuperNewRoles.Mode.SHRHackerMadmateAbility.IsCreation(Player.Role, data.RoleId))
             SuperNewRoles.Mode.SHRHackerMadmateAbility.OnCreated(player);
+        if (SuperNewRoles.Mode.SHRNeutralRoleAbility.Supports(player.Role))
+            SuperNewRoles.Mode.SHRRoleAssignment.RefreshChangedRole(player);
         NameText.UpdateAllNameInfo();
     }
 }

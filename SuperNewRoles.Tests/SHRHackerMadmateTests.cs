@@ -8,6 +8,17 @@ namespace SuperNewRoles.Tests;
 public class SHRHackerMadmateTests
 {
     [Theory]
+    [InlineData(RoleId.Madmate)]
+    [InlineData(RoleId.BlackCat)]
+    [InlineData(RoleId.MadJester)]
+    public void LobbyMadmateRolesUseTheSameHostRulesAsCreatedMadmates(RoleId role)
+    {
+        Assert.True(SHRRoleTypes.HasImplementedSupport(role));
+        Assert.True(SHRHackerMadmateAbility.Supports(role));
+        Assert.True(SHRRoleTypes.ShouldShowInSettings(role, true));
+        Assert.False(SHRCrewRoleAbility.HasCrewImpostorControls(role));
+    }
+    [Theory]
     [InlineData(RoleId.EvilHacker, RoleId.Madmate, true)]
     [InlineData(RoleId.Santa, RoleId.Madmate, false)]
     [InlineData(RoleId.SideKiller, RoleId.MadKiller, false)]
@@ -70,9 +81,9 @@ public class SHRHackerMadmateTests
         => Assert.False(SHRHackerMadmateAbility.RejectRepair(system, amount, false, false, false));
 
     [Fact]
-    public void HackerIsAvailableWithShapeshifterControls()
+    public void HackerKeepsPhantomControlsForAdmin()
     {
         Assert.True(SHRRoleTypes.HasImplementedSupport(RoleId.EvilHacker));
-        Assert.Equal(RoleTypes.Shapeshifter, SHRRoleTypes.GetInitialRole(RoleId.EvilHacker));
+        Assert.Equal(RoleTypes.Phantom, SHRRoleTypes.GetInitialRole(RoleId.EvilHacker));
     }
 }

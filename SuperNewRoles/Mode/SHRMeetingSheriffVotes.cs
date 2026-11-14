@@ -40,6 +40,8 @@ public static class SHRMeetingSheriffVotes
             var action = state.Receive(source, target);
             if (action == SHRMeetingSheriffVoteState.Action.Vote) return true;
             __instance.RpcClearVote(source);
+            if (action == SHRMeetingSheriffVoteState.Action.Arm)
+                SHRVoteAbilityInstructions.Send(player, "SHR.VoteAbility.SheriffTarget");
             if (action == SHRMeetingSheriffVoteState.Action.Shoot)
                 ability.TryShootSHR(ExPlayerControl.ById(target));
             return false;

@@ -82,7 +82,6 @@ public class RocketGrabAbility : TargetCustomButtonBase
     public List<ExPlayerControl> GrabbedPlayers { get; } = new();
     private readonly Dictionary<byte, Vector2> _grabbedOriginalPositions = new();
     private readonly Dictionary<byte, bool> _grabbedMoveable = new();
-    private float nextSHRSnap;
     private bool IsSHR => ModeManager.IsMode(ModeId.SuperHostRoles);
     private bool IsAuthority => IsSHR ? AmongUsClient.Instance?.AmHost == true : Player?.AmOwner == true;
     private bool CanSendSHR => AmongUsClient.Instance?.AmHost == true
@@ -100,7 +99,8 @@ public class RocketGrabAbility : TargetCustomButtonBase
     // Implement required abstract member
     public override bool OnlyCrewmates => true; // Can grab Crewmates/Neutrals, adjust if Impostors should be grabbable
     public override Func<ExPlayerControl, bool> IsTargetable => player => !GrabbedPlayers.Contains(player)
-        && (!IsSHR || !PenguinAbility.IsDragged(player) && !player.Player.onLadder && !player.Player.inMovingPlat);
+        && (!IsSHR || !PenguinAbility.IsDragged(player) && !SHRRocketFlight.IsFlying(player)
+            && !player.Player.onLadder && !player.Player.inMovingPlat);
 
     public override float DefaultTimer => CooldownForCount(GrabbedPlayers.Count, initialCooldown, subsequentCooldown);
 
@@ -118,10 +118,12 @@ public class RocketGrabAbility : TargetCustomButtonBase
     }
 
     internal ExPlayerControl FindSHRTarget() => SetTarget(onlyCrewmates: true, targetingPlayer: Player.Player, isTargetable: IsTargetable);
-    internal bool TryGrabSHR()
+    internal bool MovementBeforeGrab(ExPlayerControl target)
+        => _grabbedMoveable.TryGetValue(target.PlayerId, out bool moveable) ? moveable : target.Player.moveable;
+    internal bool TryGrabSHR(PlayerControl requestedTarget = null)
     {
         var target = FindSHRTarget();
-        if (target == null) return false;
+        if (target == null || GrabbedPlayers.Count == 0 && requestedTarget != null && target.Player != requestedTarget) return false;
         RpcAddGrabbedPlayer(target);
         launchAbility.ResetTimer();
         return GrabbedPlayers.Contains(target);
@@ -170,8 +172,6 @@ public class RocketGrabAbility : TargetCustomButtonBase
                 RpcClearGrabbedPlayers();
             return;
         }
-        bool sync = IsSHR && Time.unscaledTime >= nextSHRSnap;
-        if (sync) nextSHRSnap = Time.unscaledTime + 0.1f;
         for (int i = GrabbedPlayers.Count - 1; i >= 0; i--)
         {
             var grabbedPlayer = GrabbedPlayers[i];
@@ -200,7 +200,6 @@ public class RocketGrabAbility : TargetCustomButtonBase
             {
                 if (IsSHR)
                 {
-                    if (sync) SHRVanillaRpcRouter.Teleport(grabbedPlayer, Player.transform.position);
                     grabbedPlayer.MyPhysics.body.velocity = Vector2.zero;
                     continue;
                 }
@@ -209,6 +208,15 @@ public class RocketGrabAbility : TargetCustomButtonBase
                 grabbedPlayer.transform.position = Player.transform.position;
             }
         }
+    }
+
+    internal void SyncHeldPosition()
+    {
+        if (!IsSHR || !CanSendSHR || Player?.Data == null || Player.IsDead() || Player.Data.Disconnected
+            || MeetingHud.Instance != null || ExileController.Instance != null) return;
+        foreach (var target in GrabbedPlayers.ToArray())
+            if (target?.Data != null && target.IsAlive() && !target.Data.Disconnected)
+                SHRVanillaRpcRouter.Teleport(target, Player.transform.position);
     }
 
     // GrabbedPlayersの中にnullが混入している場合に、GrabbedPlayersと_grabbedOriginalPositionsを同期して削除する
@@ -370,7 +378,7 @@ public class RocketGrabAbility : TargetCustomButtonBase
     {
         if (!IsSHR || target?.Data == null) return;
         if (_grabbedMoveable.Remove(target.PlayerId, out bool moveable) && target.AmOwner && target.IsAlive())
-            target.Player.moveable = moveable;
+            target.Player.moveable = !SHRRocketFlight.IsFlying(target) && moveable;
         if (CanSendSHR) SHRPlayerOptions.Send(target.Player);
     }
 }
@@ -445,6 +453,17 @@ public class RocketLaunchAbility : CustomButtonBase
     public void RpcLaunchPlayers(List<ExPlayerControl> targets)
     {
         if (grabAbility == null || Player == null) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            if (targets.Any(target => target?.Data != null && !target.Data.Disconnected && target.IsAlive() && grabAbility.GrabbedPlayers.Contains(target)))
+                SHRRocketNotice.Show();
+            if (AmongUsClient.Instance?.AmHost == true)
+                foreach (var target in targets.ToArray())
+                    if (target?.Data != null && !target.Data.Disconnected && target.IsAlive() && grabAbility.GrabbedPlayers.Contains(target))
+                        SHRRocketFlight.Begin(Player, target);
+            grabAbility.ClearGrabbedPlayersLocally(releaseAlivePlayers: false);
+            return;
+        }
         Vector3 launchPosition = Player.transform.position;
         int count = 0;
 
@@ -464,5 +483,14 @@ public class RocketLaunchAbility : CustomButtonBase
             count++;
         }
         grabAbility.ClearGrabbedPlayersLocally(releaseAlivePlayers: false);
+    }
+
+    [CustomRPC]
+    public static void RpcSHRFirework(ExPlayerControl target)
+    {
+        if (target?.Data == null) return;
+        var effect = new GameObject("RocketFirework").AddComponent<RocketDeadbody>();
+        effect.Init(target, 0, 1);
+        effect.BeginFirework();
     }
 }

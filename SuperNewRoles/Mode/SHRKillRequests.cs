@@ -11,7 +11,15 @@ namespace SuperNewRoles.Mode;
 public static class SHRKillRequests
 {
     private static readonly Dictionary<byte, float> ReadyAt = new();
-    public static void Reset() => ReadyAt.Clear();
+    private static readonly HashSet<byte> ReplayingSingle = new();
+    public static void Reset() { ReadyAt.Clear(); ReplayingSingle.Clear(); }
+
+    internal static void ReplaySingle(PlayerControl player, PlayerControl target)
+    {
+        if (player == null || target == null || !ReplayingSingle.Add(player.PlayerId)) return;
+        try { Prefix(player, target); }
+        finally { ReplayingSingle.Remove(player.PlayerId); }
+    }
 
     internal static void SetRemainingCooldown(PlayerControl player, float remaining, PlayerControl protectedTarget = null)
     {
@@ -52,14 +60,31 @@ public static class SHRKillRequests
             || !SHRPlayerOptions.IsVanillaGuest(__instance)) return true;
         ExPlayerControl killer = __instance;
         ExPlayerControl victim = target;
-        if (killer.GetAbility<SHRRocketAbility>()?.TryLaunchFromKill() == true) return false;
+        if (SHRCrewActionAbility.UsesGiftKill(killer.Role))
+        {
+            if (killer.GetAbility<SHRCrewActionAbility>()?.TryGiveFromKill(victim) != true)
+                __instance.RpcMurderPlayer(target ?? __instance, false);
+            return false;
+        }
+        if (!ReplayingSingle.Contains(__instance.PlayerId) && killer.GetAbility<SHRBansheeAbility>() is { } banshee)
+        {
+            banshee.HandleKill(target);
+            return false;
+        }
+        if (killer.GetAbility<SHRRocketAbility>() is { } rocket)
+        {
+            rocket.TryGrabFromKill(target);
+            return false;
+        }
         var ability = killer.GetAbility<CustomKillButtonAbility>();
         var chief = killer.GetAbility<SuperNewRoles.Roles.Crewmate.ChiefAbility>();
         bool permitted = ability != null ? ability.CanKill() : __instance.Data.Role?.IsImpostor == true;
+        if (SHRNeutralRoleAbility.Supports(killer.Role) && ability == null) permitted = false;
         if (chief != null) permitted = chief.CanAppointSHR;
         if (killer.Role is SuperNewRoles.Roles.RoleId.ToiletFan or SuperNewRoles.Roles.RoleId.NiceButtoner or SuperNewRoles.Roles.RoleId.Doorr or SuperNewRoles.Roles.RoleId.Conjurer or SuperNewRoles.Roles.RoleId.Rocket) permitted = false;
         if (killer.Role == SuperNewRoles.Roles.RoleId.DoubleKiller) permitted = true;
         if (killer.GetAbility<WaveCannonAbility>()?.SHRController?.Busy == true) permitted = false;
+        if (SuperNewRoles.Roles.Crewmate.SquidSharedState.IsNoKillActive(killer)) permitted = false;
         if (killer.GetAbility<SHREvilHackerAbility>()?.FreezesMovement == true) permitted = false;
         if (killer.GetAbility<PenguinAbility>() is { } penguin && !penguin.CanUseNormalKill) permitted = false;
         if (killer.Role == SuperNewRoles.Roles.RoleId.Tasker
@@ -97,6 +122,7 @@ public static class SHRKillRequests
             __instance.RpcMurderPlayer(target ?? __instance, false);
             return false;
         }
+        if (!ReplayingSingle.Contains(__instance.PlayerId) && killer.GetAbility<SHREvilHackerAbility>()?.HandleKill(target) == true) return false;
         ReadyAt[__instance.PlayerId] = Time.unscaledTime + Mathf.Max(0.35f, SHRPlayerOptions.KillCooldown(killer));
         if (chief != null)
         {

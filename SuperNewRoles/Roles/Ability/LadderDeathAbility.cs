@@ -4,6 +4,8 @@ using HarmonyLib;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
+using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Neutral;
 using UnityEngine;
 
@@ -22,34 +24,46 @@ public class LadderDeathAbility : AbilityBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && Player.Role == RoleId.Spelunker) return;
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
         SubscribeWithAbility(ClimbLadderEvent.Instance, OnClimbLadder);
     }
 
+    public override void AttachToAlls()
+    {
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles) || Player.Role != RoleId.Spelunker || AmongUsClient.Instance?.AmHost != true) return;
+        SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+        SubscribeWithAbility(ClimbLadderEvent.Instance, OnClimbLadder);
+        SubscribeWithAbility(WrapUpEvent.Instance, _ => ClearLadderDeathPosition());
+    }
+
     private void OnFixedUpdate()
     {
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
-        if (!_targetLadderData.TryGetValue(ExPlayerControl.LocalPlayer.PlayerId, out Vector3 pos)) return;
-        if (Vector2.Distance(pos, ExPlayerControl.LocalPlayer.transform.position) >= 0.5f) return;
-        if (!ExPlayerControl.LocalPlayer.Player.CanMove) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (MeetingHud.Instance != null || ExileController.Instance != null
+            || SHRAntiBlackout.Active || HudManager.Instance?.IsIntroDisplayed != false || Player.Data.Disconnected)) return;
+        if (Player.IsDead()) return;
+        if (!_targetLadderData.TryGetValue(Player.PlayerId, out Vector3 pos)) return;
+        if (Vector2.Distance(pos, Player.transform.position) >= 0.5f) return;
+        if (!Player.Player.CanMove) return;
 
-        ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
-        FinalStatusManager.RpcSetFinalStatus(ExPlayerControl.LocalPlayer, FinalStatus.LadderDeath);
-        _targetLadderData.Remove(ExPlayerControl.LocalPlayer.PlayerId);
+        Player.RpcCustomDeath(CustomDeathType.Suicide);
+        FinalStatusManager.RpcSetFinalStatus(Player, FinalStatus.LadderDeath);
+        _targetLadderData.Remove(Player.PlayerId);
     }
 
     public void SetLadderDeathPosition(Vector3 position)
     {
-        _targetLadderData[ExPlayerControl.LocalPlayer.PlayerId] = position;
+        _targetLadderData[Player.PlayerId] = position;
     }
 
     public void ClearLadderDeathPosition()
     {
-        _targetLadderData.Remove(ExPlayerControl.LocalPlayer.PlayerId);
+        _targetLadderData.Remove(Player.PlayerId);
     }
 
     private void OnClimbLadder(ClimbLadderEventData data)
     {
+        if (data.player != Player) return;
         var sourcepos = data.source.transform.position;
         var targetpos = data.source.Destination.transform.position;
 

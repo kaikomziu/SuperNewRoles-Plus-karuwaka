@@ -97,14 +97,29 @@ public static class CustomDeathExtensions
                 MurderDataManager.AddMurderData(source, player);
                 break;
             case CustomDeathType.Suicide:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance?.AmHost == true) SHRMurderSync.Murder(player, player, finalStatus: FinalStatus.Suicide);
+                    break;
+                }
                 player.Player.MurderPlayer(player.Player, MurderResultFlags.Succeeded);
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.Suicide);
                 break;
             case CustomDeathType.LoversSuicide:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance?.AmHost == true) SHRMurderSync.Murder(player, player, finalStatus: FinalStatus.LoversSuicide);
+                    break;
+                }
                 player.Player.MurderPlayer(player.Player, MurderResultFlags.Succeeded);
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.LoversSuicide);
                 break;
             case CustomDeathType.LoversSuicideMurderWithoutDeadbody:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance?.AmHost == true) SHRVanillaRpcRouter.SilentExile(player, FinalStatus.LoversSuicide);
+                    break;
+                }
                 player.Player.Exiled();
                 MurderEvent.Invoke(source, player, MurderResultFlags.Succeeded);
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.LoversSuicide);
@@ -169,6 +184,11 @@ public static class CustomDeathExtensions
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.SelfBomb);
                 break;
             case CustomDeathType.Tuna:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance.AmHost) SHRMurderSync.Murder(player, player, finalStatus: FinalStatus.Tuna);
+                    break;
+                }
                 player.Player.MurderPlayer(player.Player, MurderResultFlags.Succeeded);
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.Tuna);
                 break;
@@ -180,10 +200,20 @@ public static class CustomDeathExtensions
                 MurderDataManager.AddMurderData(source, player);
                 break;
             case CustomDeathType.Ignite:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance?.AmHost == true) SHRVanillaRpcRouter.SilentExile(player, FinalStatus.Ignite);
+                    break;
+                }
                 player.Player.Exiled();
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.Ignite);
                 break;
             case CustomDeathType.FalseCharges:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance.AmHost) SHRMurderSync.Murder(source, player, finalStatus: FinalStatus.FalseCharges);
+                    break;
+                }
                 if (!TryKillEvent.Invoke(source, ref player).RefSuccess)
                     break;
                 MurderResultFlags falseChargesFlags = GetNormalKillResultFlags(source, player);
@@ -231,6 +261,11 @@ public static class CustomDeathExtensions
                 MurderDataManager.AddMurderData(source, player);
                 break;
             case CustomDeathType.SuicideSecrets:
+                if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                {
+                    if (AmongUsClient.Instance.AmHost) SHRVanillaRpcRouter.SilentExile(player, FinalStatus.Suicide);
+                    break;
+                }
                 player.Player.Exiled();
                 FinalStatusManager.SetFinalStatus(player, FinalStatus.Suicide);
                 break;

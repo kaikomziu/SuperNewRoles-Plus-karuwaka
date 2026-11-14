@@ -3,6 +3,7 @@ using AmongUs.GameOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.CrewMate;
 using SuperNewRoles.Roles.Neutral;
 using TMPro;
@@ -41,6 +42,17 @@ public class SchrodingersCatAbility : AbilityBase
     private float suicideTimer;
     private ExPlayerControl _suicideTarget;
     private TextMeshPro _suicideText;
+    private bool shrTeamApplied;
+    internal bool IsSHRSuicideTarget(ExPlayerControl player) => _suicideTarget == player;
+    internal bool IsSHRTeammate(ExPlayerControl player) => CheckTeam(player);
+    internal Color SHRTeamColor => CurrentTeam switch
+    {
+        SchrodingersCatTeam.Impostor or SchrodingersCatTeam.Madmate => Palette.ImpostorRed,
+        SchrodingersCatTeam.Jackal or SchrodingersCatTeam.Friends => Jackal.Instance.RoleColor,
+        SchrodingersCatTeam.Pavlovs or SchrodingersCatTeam.PavlovFriends => PavlovsOwner.Instance.RoleColor,
+        SchrodingersCatTeam.Crewmate => Palette.CrewmateBlue,
+        _ => SchrodingersCat.Instance.RoleColor,
+    };
 
     public SchrodingersCatTeam CurrentTeam { get; private set; } = SchrodingersCatTeam.SchrodingersCat;
 
@@ -83,15 +95,19 @@ public class SchrodingersCatAbility : AbilityBase
         SubscribeWithAbility(NameTextUpdateEvent.Instance, OnNameTextUpdate);
         SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && CurrentTeam != SchrodingersCatTeam.SchrodingersCat) Dominate(CurrentTeam);
     }
     private void OnFixedUpdate()
     {
-        if (suicideTimer > 0 && _suicideTarget != null)
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started
+            || AmongUsClient.Instance.IsGameOver || SHRAntiBlackout.Active)) return;
+        if (_suicideTarget != null && (suicideTimer > 0 || ModeManager.IsMode(ModeId.SuperHostRoles)))
         {
             suicideTimer -= Time.fixedDeltaTime;
             if (suicideTimer <= 0 || MeetingHud.Instance != null)
             {
-                _suicideTarget.CustomDeath(CustomDeathType.Suicide);
+                if (!ModeManager.IsMode(ModeId.SuperHostRoles)) _suicideTarget.CustomDeath(CustomDeathType.Suicide);
+                else if (AmongUsClient.Instance?.AmHost == true) _suicideTarget.RpcCustomDeath(CustomDeathType.Suicide);
                 if (_suicideText != null)
                 {
                     _suicideText.text = "";
@@ -107,10 +123,12 @@ public class SchrodingersCatAbility : AbilityBase
         if (ModHelpers.Not(data.exiled?.PlayerId == Player.PlayerId && Data.BeCrewOnExile && CurrentTeam == SchrodingersCatTeam.SchrodingersCat))
             return;
         CurrentTeam = SchrodingersCatTeam.Crewmate;
-        Dominate(CurrentTeam);
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles)) Dominate(CurrentTeam);
+        else if (AmongUsClient.Instance?.AmHost == true) RpcSetSHRTeam(this, CurrentTeam);
     }
     private void TryMurder(TryKillEventData data)
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true) return;
         if (Player.IsLovers()) return;
         if (data.RefTarget != Player) return;
         if (data.Killer == Player) return;
@@ -133,19 +151,12 @@ public class SchrodingersCatAbility : AbilityBase
 
         if (CurrentTeam != SchrodingersCatTeam.SchrodingersCat)
         {
-            Dominate(CurrentTeam);
+            if (ModeManager.IsMode(ModeId.SuperHostRoles)) RpcSetSHRTeam(this, CurrentTeam);
+            else Dominate(CurrentTeam);
             if (Data.KillVictimSuicide && Data.HasKillAbility)
             {
-                suicideTimer = Data.SuicideTime;
-                _suicideTarget = data.Killer;
-                if (_suicideTarget.AmOwner)
-                {
-                    _suicideText = GameObject.Instantiate(HudManager.Instance.roomTracker.text, HudManager.Instance.roomTracker.transform);
-                    _suicideText.transform.localPosition = HudManager.Instance.roomTracker.transform.localPosition + new Vector3(0, 0.4f, 0f);
-                    _suicideText.alignment = TextAlignmentOptions.Center;
-                    _suicideText.color = SchrodingersCat.Instance.RoleColor;
-                    _suicideText.text = ModTranslation.GetString("SchrodingersCatSuicideText");
-                }
+                if (ModeManager.IsMode(ModeId.SuperHostRoles)) RpcMarkSHRSuicide(this, data.Killer);
+                else MarkSuicide(data.Killer);
             }
             if (data.RefTarget.AmOwner)
                 NameText.UpdateAllNameInfo();
@@ -155,6 +166,8 @@ public class SchrodingersCatAbility : AbilityBase
             if (!cancelKill) return;
 
             data.RefSuccess = false;
+            if (ModeManager.IsMode(ModeId.SuperHostRoles))
+                SHRKillRequests.SetRemainingCooldown(data.Killer.Player, SHRPlayerOptions.KillCooldown(data.Killer), protectedTarget: Player.Player);
             if (data.Killer.AmOwner
                 && data.Killer.Player != null
                 && data.RefTarget.Player != null
@@ -162,7 +175,8 @@ public class SchrodingersCatAbility : AbilityBase
             {
                 data.Killer.Player.NetTransform.RpcSnapTo(data.RefTarget.Player.transform.position);
             }
-            if (data.RefTarget.AmOwner)
+            if (ModeManager.IsMode(ModeId.SuperHostRoles)) RpcSHRGuardEffect(this, data.Killer);
+            else if (data.RefTarget.AmOwner)
             {
                 data.RefTarget.MyPhysics.body.velocity = Vector2.zero;
                 DestroyableSingleton<HudManager>.Instance.KillOverlay.ShowKillAnimation(data.Killer.Data, data.RefTarget.Data);
@@ -335,7 +349,7 @@ public class SchrodingersCatAbility : AbilityBase
                     specialTasks: Madmate.MadmateSpecialTasks
                 ), AbilityPriority.RuntimeOverride);
                 Player.AttachAbility(madmateAbility, new AbilityParentAbility(this));
-                if (Player.AmOwner)
+                if (Player.AmOwner || SHRVanillaRpcRouter.CanAssignTasks(Player))
                     madmateAbility.CustomTaskAbility.AssignTasks();
                 break;
             case SchrodingersCatTeam.Friends:
@@ -351,7 +365,7 @@ public class SchrodingersCatAbility : AbilityBase
                     SpecialTasks: JackalFriends.JackalFriendsTaskOption
                 ), AbilityPriority.RuntimeOverride);
                 Player.AttachAbility(jackalFriendsAbility, new AbilityParentAbility(this));
-                if (Player.AmOwner)
+                if (Player.AmOwner || SHRVanillaRpcRouter.CanAssignTasks(Player))
                     jackalFriendsAbility.CustomTaskAbility.AssignTasks();
                 break;
         }
@@ -421,5 +435,46 @@ public class SchrodingersCatAbility : AbilityBase
             default:
                 return false;
         }
+    }
+
+    private void MarkSuicide(ExPlayerControl target)
+    {
+        suicideTimer = Data.SuicideTime;
+        _suicideTarget = target;
+        if (!target.AmOwner) return;
+        _suicideText = GameObject.Instantiate(HudManager.Instance.roomTracker.text, HudManager.Instance.roomTracker.transform);
+        _suicideText.transform.localPosition = HudManager.Instance.roomTracker.transform.localPosition + new Vector3(0, 0.4f, 0f);
+        _suicideText.alignment = TextAlignmentOptions.Center;
+        _suicideText.color = SchrodingersCat.Instance.RoleColor;
+        _suicideText.text = ModTranslation.GetString("SchrodingersCatSuicideText");
+    }
+
+    [CustomRPC]
+    public static void RpcMarkSHRSuicide(SchrodingersCatAbility ability, ExPlayerControl target)
+    {
+        if (ability == null || target == null) return;
+        ability.MarkSuicide(target);
+    }
+
+    [CustomRPC]
+    public static void RpcSHRGuardEffect(SchrodingersCatAbility ability, ExPlayerControl killer)
+    {
+        if (ability?.Player?.AmOwner != true || killer?.Data == null || !ability.Player.IsAlive()) return;
+        ability.Player.MyPhysics.body.velocity = Vector2.zero;
+        DestroyableSingleton<HudManager>.Instance.KillOverlay.ShowKillAnimation(killer.Data, ability.Player.Data);
+    }
+
+    [CustomRPC]
+    public static void RpcSetSHRTeam(SchrodingersCatAbility ability, SchrodingersCatTeam team)
+    {
+        if (ability == null || ability.shrTeamApplied && ability.CurrentTeam == team) return;
+        ability.CurrentTeam = team;
+        ability.shrTeamApplied = true;
+        ability.Dominate(team);
+        if (ability.Player.IsAlive()) RoleManager.Instance.SetRole(ability.Player.Player, team == SchrodingersCatTeam.Impostor ? RoleTypes.Impostor : RoleTypes.Crewmate);
+        SHRRoleAssignment.RefreshChangedRole(ability.Player);
+        if (AmongUsClient.Instance?.AmHost == true && ability.Player.GetAbility<CustomKillButtonAbility>() is { } kill)
+            SHRKillRequests.SetRemainingCooldown(ability.Player.Player, kill.DefaultTimer);
+        SHRRoleNameDisplay.Refresh();
     }
 }

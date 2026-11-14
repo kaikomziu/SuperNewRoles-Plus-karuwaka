@@ -4,6 +4,7 @@ using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
 using SuperNewRoles.Modules.Events;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.WaveCannonObj;
@@ -56,6 +57,12 @@ public class BulletAbility : TargetCustomButtonBase
 
     private AbilityParentRole _parent;
     private WaveCannonAbility _waveCannonAbility;
+    private float shrReadyAt;
+    internal float SHRRemaining => Mathf.Max(0f, shrReadyAt - Time.unscaledTime);
+    internal ExPlayerControl SHRParent => _parent?.Player;
+    internal bool SHRLoaded => _waveCannonAbility?.bullet == Player;
+    internal bool SHRBlocksEmergency => _waveCannonAbility?.WaveCannonObject is WaveCannonObjectBullet;
+    internal string SHRStatus => SHRLoaded ? " ☆" : SHRRemaining > 0f ? $" ({Mathf.CeilToInt(SHRRemaining)}s)" : "";
 
 
     public BulletAbility(float coolDown, float effectDuration)
@@ -70,18 +77,31 @@ public class BulletAbility : TargetCustomButtonBase
         new LateTask(() =>
         {
             _parent = Player.GetAbility<PromoteOnParentDeathAbility>()?.Owner;
-            _waveCannonAbility = _parent.Player.GetAbility<WaveCannonAbility>();
+            _waveCannonAbility = _parent?.Player?.GetAbility<WaveCannonAbility>();
         }, 0f, "BulletAbilityAttachParent");
         SubscribeWithAbility(PlayerPhysicsFixedUpdateEvent.Instance, OnPlayerPhysicsFixedUpdate);
         SubscribeWithAbility(NameTextUpdateEvent.Instance, OnNameTextUpdate);
         SubscribeWithAbility(MeetingStartEvent.Instance, OnMeetingStart);
         SubscribeWithAbility(EmergencyCheckEvent.Instance, OnEmergencyCheck);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            shrReadyAt = Time.unscaledTime + CoolDown;
+            SubscribeWithAbility(WrapUpEvent.Instance, _ => shrReadyAt = Time.unscaledTime + CoolDown);
+            if (SHRPlayerOptions.IsVanillaGuest(Player.Player))
+                Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Pet, _ => TryLoadSHR(), CanLoadSHR), new AbilityParentAbility(this));
+        }
     }
     public override void DetachToAlls()
     {
+        bool loaded = SHRLoaded;
         base.DetachToAlls();
-        if (_waveCannonAbility != null)
+        if (_waveCannonAbility != null && _waveCannonAbility.bullet == Player)
             _waveCannonAbility.bullet = null;
+        if (loaded && ModeManager.IsMode(ModeId.SuperHostRoles) && Player.IsAlive())
+        {
+            if (Player.AmOwner) Player.Player.moveable = true;
+            if (AmongUsClient.Instance?.AmHost == true) SHRPlayerOptions.Send(Player.Player);
+        }
     }
     private void OnNameTextUpdate(NameTextUpdateEventData data)
     {
@@ -108,7 +128,14 @@ public class BulletAbility : TargetCustomButtonBase
     private void OnMeetingStart(MeetingStartEventData data)
     {
         if (_waveCannonAbility?.bullet == Player)
+        {
             _waveCannonAbility.bullet = null;
+            if (ModeManager.IsMode(ModeId.SuperHostRoles) && Player.IsAlive())
+            {
+                if (Player.AmOwner) Player.Player.moveable = true;
+                if (AmongUsClient.Instance?.AmHost == true) SHRPlayerOptions.Send(Player.Player);
+            }
+        }
     }
     private void OnEmergencyCheck(EmergencyCheckEventData data)
     {
@@ -122,8 +149,13 @@ public class BulletAbility : TargetCustomButtonBase
     {
         if (data.Instance.myPlayer.PlayerId != Player.PlayerId) return;
         if (Player.IsDead() || _parent?.Player?.IsDead() == true) return;
-        if (_waveCannonAbility?.bullet != null)
+        if (_waveCannonAbility?.bullet == Player)
         {
+            if (ModeManager.IsMode(ModeId.SuperHostRoles))
+            {
+                if (AmongUsClient.Instance?.AmHost != true) return;
+                Player.NetTransform.RpcSnapTo(_parent.Player.transform.position);
+            }
             Player.transform.position = _parent.Player.transform.position;
             Player.NetTransform.SnapTo(_parent.Player.transform.position);
             Player.MyPhysics.body.velocity = Vector2.zero;
@@ -141,13 +173,42 @@ public class BulletAbility : TargetCustomButtonBase
 
     public override void OnClick()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            RpcRequestSHRLoad(this);
+            return;
+        }
         RpcBullet();
+    }
+
+    private bool CanLoadSHR() => SHRRemaining <= 0f && Player.IsAlive() && _parent?.Player?.IsAlive() == true
+        && _waveCannonAbility != null && _waveCannonAbility.Type != WaveCannonType.Bullet
+        && _waveCannonAbility.SHRController?.Busy != true
+        && TargetCustomButtonBase.SetTarget(targetingPlayer: Player.Player, isTargetable: IsTargetable) != null;
+
+    private void TryLoadSHR()
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || !SHRAbilityTriggerPatches.CanActivate(Player.Player) || !CanLoadSHR()) return;
+        RpcBullet();
+        shrReadyAt = Time.unscaledTime + CoolDown;
+        _waveCannonAbility.SHRController?.MakeReadyFromBullet();
+        SHRPlayerOptions.Send(Player.Player);
+        SHRRoleNameDisplay.Refresh();
+    }
+
+    [CustomRPC]
+    public static void RpcRequestSHRLoad(BulletAbility ability)
+    {
+        ability?.TryLoadSHR();
     }
     [CustomRPC]
     public void RpcBullet()
     {
+        if (_waveCannonAbility == null) return;
         _waveCannonAbility.bullet = Player;
         _waveCannonAbility.bulletDuration = EffectDuration;
         _waveCannonAbility.Timer = 0.00001f;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && Player.AmOwner) Player.Player.moveable = false;
     }
 }

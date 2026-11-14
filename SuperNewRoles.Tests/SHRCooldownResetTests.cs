@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System;
 using AmongUs.GameOptions;
 using SuperNewRoles.Mode;
+using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Ability;
 using Xunit;
 
@@ -8,6 +10,24 @@ namespace SuperNewRoles.Tests;
 
 public class SHRCooldownResetTests
 {
+    [Theory]
+    [InlineData(0f, true, 0.35f)]
+    [InlineData(0f, false, 0f)]
+    [InlineData(0.1f, true, 0.35f)]
+    [InlineData(12f, true, 12f)]
+    [InlineData(12f, false, 12f)]
+    public void RejectedPhantomInputUsesOnlyTheDebounceWhenTheAbilityIsAlreadyReady(float remaining, bool rejected, float expected)
+        => Assert.Equal(expected, SHRAbilityTriggerPatches.PhantomResetCooldown(remaining, rejected));
+
+    [Fact]
+    public void PhantomInputIsCancelledUsingRolesWithoutStartingAnInvisibilityAnimation()
+    {
+        var roles = new List<RoleTypes>();
+        SHRPlayerOptions.WriteResetSequence(false, true, RoleTypes.Phantom, () => { }, roles.Add,
+            () => { }, () => { }, () => { });
+        Assert.Equal(new[] { RoleTypes.Impostor, RoleTypes.Phantom }, roles);
+    }
+
     [Fact]
     public void ShieldFeedbackTargetsTheDefenderWhileOrdinaryCooldownResetsKeepTheAttacker()
     {

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
+using SuperNewRoles.CustomOptions.Categories;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Roles.Neutral;
@@ -30,6 +32,9 @@ public class BlackHatHackerAbility : AbilityBase
     public List<byte> DeadPlayers { get; private set; }
     public List<byte> _SelfPropagationPlayerId { get; private set; }
     public List<byte> _InfectedPlayerId { get; private set; }
+    private float shrHackReady;
+    private bool shrInitialized;
+    internal float SHRHackRemaining => Math.Max(0f, shrHackReady - Time.unscaledTime);
 
 
     public List<byte> SelfPropagationPlayerId
@@ -91,21 +96,27 @@ public class BlackHatHackerAbility : AbilityBase
         Player.AttachAbility(TaskPanel, parentAbility);
 
         // ローカルプレイヤーの場合、静的参照を設定
-        if (Player.AmOwner)
+        if (Player.AmOwner || ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
         {
-            LocalInstance = this;
+            if (Player.AmOwner) LocalInstance = this;
             // 他プレイヤーの感染タイマーを初期化
             foreach (PlayerControl player in PlayerControl.AllPlayerControls)
             {
-                if (player.AmOwner) continue;
+                if (player == Player.Player) continue;
                 InfectionTimer[player.PlayerId] = 0f;
             }
+        }
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+            SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
         }
     }
 
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
         // イベントリスナーの登録
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
         SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
@@ -122,18 +133,31 @@ public class BlackHatHackerAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
-        if (ExPlayerControl.LocalPlayer == null) return;
+        if (Player?.Data == null || Player.Data.Disconnected) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            if (AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started
+                || AmongUsClient.Instance.IsGameOver || HudManager.Instance?.IsIntroDisplayed != false || SHRAntiBlackout.Active || Player.IsWaitingSpawn()) return;
+            if (!shrInitialized)
+            {
+                shrInitialized = true;
+                shrHackReady = Time.unscaledTime + SHRKillRequests.InitialCooldown(Data.HackCooldown, GameSettingOptions.InitialCooldown);
+                RpcSyncHackState(this, HackButton.Count, SHRHackRemaining);
+                SHRPlayerOptions.Send(Player.Player, abilityCooldown: SHRHackRemaining, resetAbility: Player.IsAlive());
+            }
+        }
 
         // 共有タイマーの更新
         SharedTimer -= Time.fixedDeltaTime;
         if (SharedTimer <= 0)
         {
             RpcSetInfectionTimer(InfectionTimer);
+            if (ModeManager.IsMode(ModeId.SuperHostRoles)) RpcSyncHackState(this, HackButton.Count, SHRHackRemaining);
             SharedTimer = 10f;
         }
 
         // 勝利判定
-        if (IsAllInfected() && (Data.CanDeadWin || !ExPlayerControl.LocalPlayer.IsDead()))
+        if (IsAllInfected() && (Data.CanDeadWin || !Player.IsDead()))
         {
             // BlackHatHacker勝利
             if (BlackHatHacker.Instance == null) return;
@@ -147,7 +171,7 @@ public class BlackHatHackerAbility : AbilityBase
             return;
         }
 
-        if (ExPlayerControl.LocalPlayer.IsDead() && !Data.CanDeadWin) return;
+        if (Player.IsDead() && !Data.CanDeadWin) return;
 
         // 非感染タイマーの更新
         NotInfectiousTimer -= Time.fixedDeltaTime;
@@ -156,6 +180,7 @@ public class BlackHatHackerAbility : AbilityBase
         // 会議中は感染進行停止
         if (DestroyableSingleton<HudManager>.Instance.IsIntroDisplayed) return;
         if (MeetingHud.Instance) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && ExileController.Instance != null) return;
 
         // 自己増殖処理
         foreach (byte id in SelfPropagationPlayerId)
@@ -176,7 +201,7 @@ public class BlackHatHackerAbility : AbilityBase
             for (int i = 0; i < allPlayers.Count; i++)
             {
                 PlayerControl target = allPlayers[i];
-                if (target.AmOwner || Vector3.Distance(sourcePosition, target.transform.position) > scope)
+                if (target == null || target.Data == null || target.Data.Disconnected || target == Player.Player || Vector3.Distance(sourcePosition, target.transform.position) > scope)
                     continue;
 
                 if (InfectionTimer.TryGetValue(target.PlayerId, out float timer))
@@ -203,6 +228,12 @@ public class BlackHatHackerAbility : AbilityBase
         {
             HackButton.Count = 1; // 設定されている最大回数に戻す
         }
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            shrHackReady = Time.unscaledTime + Data.HackCooldown;
+            RpcSyncHackState(this, HackButton.Count, SHRHackRemaining);
+            SHRPlayerOptions.Send(Player.Player, abilityCooldown: SHRHackRemaining, resetAbility: Player.IsAlive());
+        }
     }
 
     public bool IsSelfPropagation(float timer)
@@ -213,11 +244,14 @@ public class BlackHatHackerAbility : AbilityBase
 
     public bool IsAllInfected()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+            return ExPlayerControl.ExPlayerControls.Where(player => player != Player && player.IsAlive())
+                .All(player => InfectionTimer.TryGetValue(player.PlayerId, out float timer) && timer >= Data.HackInfectiousTime);
         return InfectionTimer.All(x =>
         {
             // DeadPlayersリストを使用して生死を判定
             ExPlayerControl player = ExPlayerControl.ById(x.Key);
-            return player == null || player.AmOwner || player.IsDead() || x.Value >= Data.HackInfectiousTime;
+            return player == null || player == Player || player.IsDead() || x.Value >= Data.HackInfectiousTime;
         });
     }
 
@@ -225,6 +259,35 @@ public class BlackHatHackerAbility : AbilityBase
     public void RpcSetInfectionTimer(Dictionary<byte, float> infectionData)
     {
         this.InfectionTimer = infectionData;
+    }
+
+    internal bool CanHackSHR(ExPlayerControl target) => shrInitialized && Player.IsAlive() && HackButton?.Count > 0 && SHRHackRemaining <= 0f
+        && target?.Data != null && target != Player && target.IsAlive() && InfectionTimer.GetValueOrDefault(target.PlayerId) < Data.HackInfectiousTime;
+
+    internal bool TryHackSHR(ExPlayerControl target)
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !SHRAbilityTriggerPatches.CanActivate(Player.Player)
+            || Player.GetAbility<SHRBlackHatHackerAbility>()?.FreezesMovement == true || !CanHackSHR(target)) return false;
+        if (TargetCustomButtonBase.SetTarget(targetingPlayer: Player.Player, isTargetable: candidate => candidate == target) != target.Player) return false;
+        InfectionTimer[target.PlayerId] = Data.HackInfectiousTime;
+        HackButton.UseAbilityCount();
+        shrHackReady = Time.unscaledTime + Data.HackCooldown;
+        RpcSetInfectionTimer(InfectionTimer);
+        RpcSyncHackState(this, HackButton.Count, SHRHackRemaining);
+        SHRRoleNameDisplay.Refresh();
+        return true;
+    }
+
+    [CustomRPC]
+    public void RpcRequestSHRHack(ExPlayerControl target) => TryHackSHR(target);
+
+    [CustomRPC]
+    public static void RpcSyncHackState(BlackHatHackerAbility ability, int count, float remaining)
+    {
+        if (ability?.HackButton == null) return;
+        ability.HackButton.Count = count;
+        if (!ability.Player.AmOwner || AmongUsClient.Instance?.AmHost == true) return;
+        ability.HackButton.Timer = remaining;
     }
 }
 

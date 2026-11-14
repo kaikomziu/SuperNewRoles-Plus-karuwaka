@@ -45,4 +45,15 @@ public class SHRWaveCannonTests
     public void BeamUsesPkoForwardHalfLineAndWidth(float x, float y, bool left, bool expected)
         => Assert.Equal(expected, SHRWaveCannonController.IsBeamHit(x, y, left));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LoadedBulletUsesAWiderNativeBeamWithoutChangingChargeDisplay(bool left)
+    {
+        Assert.NotEqual(SHRWaveCannonController.FormatBeamName("00FFFF", false, left, false),
+            SHRWaveCannonController.FormatBeamName("00FFFF", false, left, false, true));
+        Assert.Equal(SHRWaveCannonController.FormatBeamName("00FFFF", true, left, false),
+            SHRWaveCannonController.FormatBeamName("00FFFF", true, left, false, true));
+    }
+
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using SuperNewRoles.CustomObject;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles.Ability;
 using UnityEngine;
@@ -57,7 +58,23 @@ public class FalseChargesAbility : TargetCustomButtonBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
-        SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles)) SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+    }
+
+    public override void AttachToAlls()
+    {
+        base.AttachToAlls();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+    }
+
+    internal bool TryUseSHR()
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !Player.IsAlive()) return false;
+        ExPlayerControl target = SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player);
+        if (target == null) return false;
+        SetFalseChargeRPC(this, target);
+        return _target == target.Player;
     }
 
     private void OnWrapUp(WrapUpEventData data)

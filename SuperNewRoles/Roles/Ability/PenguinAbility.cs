@@ -20,7 +20,6 @@ public class PenguinAbility : TargetCustomButtonBase, IButtonEffect
 {
     private bool IsSHR => ModeManager.IsMode(ModeId.SuperHostRoles);
     private float remaining;
-    private float nextSnap;
     private bool targetMoveable;
     internal bool CanUseNormalKill => CanKillNormally(CanDefaultKill, targetPlayer?.IsAlive() == true);
     internal bool IsHolding => targetPlayer != null;
@@ -34,7 +33,7 @@ public class PenguinAbility : TargetCustomButtonBase, IButtonEffect
     internal ExPlayerControl FindSHRTarget()
         => targetPlayer != null ? null : SetTarget(onlyCrewmates: true, targetingPlayer: Player.Player,
             isTargetable: target => !SuperNewRoles.Patches.SetTargetPatch.IsMadKillerTeammate(Player, target)
-                && !IsDragged(target));
+                && !IsDragged(target) && !SHRRocketFlight.IsFlying(target));
 
     internal bool TryStartSHR()
     {
@@ -109,11 +108,6 @@ public class PenguinAbility : TargetCustomButtonBase, IButtonEffect
             if (targetPlayer.AmOwner) targetPlayer.Player.moveable = false;
             if (AmongUsClient.Instance.AmHost)
             {
-                if (Time.unscaledTime >= nextSnap)
-                {
-                    nextSnap = Time.unscaledTime + 0.1f;
-                    targetPlayer.NetTransform.RpcSnapTo(Player.transform.position);
-                }
                 remaining -= Time.fixedDeltaTime;
                 if (remaining <= 0f) RpcKillPenguinTarget(Player, this, targetPlayer, false);
             }
@@ -128,6 +122,14 @@ public class PenguinAbility : TargetCustomButtonBase, IButtonEffect
         }
         // ここに来た時点で誰か掴んでる
         targetPlayer.NetTransform.SnapTo(Player.transform.position);
+    }
+    internal void SyncHeldPosition()
+    {
+        if (!IsSHR || AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.IsGameOver
+            || Player?.Data == null || targetPlayer?.Data == null || Player.IsDead() || targetPlayer.IsDead()
+            || Player.Data.Disconnected || targetPlayer.Data.Disconnected
+            || MeetingHud.Instance != null || ExileController.Instance != null) return;
+        SHRVanillaRpcRouter.Teleport(targetPlayer, Player.transform.position);
     }
     public override bool CheckIsAvailable()
     {
@@ -197,13 +199,11 @@ public class PenguinAbility : TargetCustomButtonBase, IButtonEffect
         targetPlayer = target;
         if (!IsSHR || targetPlayer == null) return;
         remaining = EffectDuration;
-        nextSnap = 0f;
         targetMoveable = targetPlayer.Player.moveable;
         if (targetPlayer.AmOwner) targetPlayer.Player.moveable = false;
         if (AmongUsClient.Instance.AmHost)
         {
-            targetPlayer.NetTransform.RpcSnapTo(Player.transform.position);
-            nextSnap = Time.unscaledTime + 0.1f;
+            SHRVanillaRpcRouter.Teleport(targetPlayer, Player.transform.position);
             SHRPlayerOptions.Send(targetPlayer.Player);
         }
     }

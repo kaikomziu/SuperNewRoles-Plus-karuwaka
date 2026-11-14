@@ -4,6 +4,7 @@ using AmongUs.GameOptions;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles.Ability;
 using UnityEngine;
@@ -69,6 +70,7 @@ public class SaunerAbility : AbilityBase
     private int _lastTaskRemaining = int.MinValue;
     private bool _lastTaskInMeeting;
     private bool _otherTasksHidden;
+    private (Sauner.SaunerState Stage, int Seconds, bool Won)? lastSyncedProgress;
 
     public SaunerAbility(SaunerConfig config)
     {
@@ -83,6 +85,14 @@ public class SaunerAbility : AbilityBase
         EnsureArrow();
     }
 
+    public override void AttachToAlls()
+    {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true && !Player.AmOwner)
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+    }
+
+    internal string SHRStatus => ModTranslation.GetString($"Sauner{_state}") + ": " + Mathf.CeilToInt(Mathf.Max(0f, _timer));
+
     public override void DetachToLocalPlayer()
     {
         // 全クライアント共通のリスナー/演出を片付ける
@@ -93,6 +103,9 @@ public class SaunerAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed
+            || AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver
+            || Player?.Data == null || Player.Data.Disconnected || Player.IsWaitingSpawn() || SHRAntiBlackout.Active)) return;
         bool inMeeting = MeetingHud.Instance != null || ExileController.Instance != null;
         bool alive = !Player.Data.IsDead;
 
@@ -116,10 +129,36 @@ public class SaunerAbility : AbilityBase
         }
 
         TickTimer(inside, inMeeting);
+        SyncSHRProgress();
+    }
+
+    internal static (Sauner.SaunerState Stage, int Seconds, bool Won) ProgressStamp(Sauner.SaunerState stage, float remaining, bool won)
+        => (stage, (int)Math.Ceiling(Math.Max(0f, remaining)), won);
+
+    private void SyncSHRProgress()
+    {
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles) || AmongUsClient.Instance?.AmHost != true
+            || Player.AmOwner || SHRPlayerOptions.IsVanillaGuest(Player.Player)) return;
+        var progress = ProgressStamp(_state, _timer, _winHandled);
+        if (lastSyncedProgress == progress) return;
+        lastSyncedProgress = progress;
+        RpcSyncProgress(this, (byte)_state, Mathf.Max(0f, _timer), _winHandled);
+    }
+
+    [CustomRPC]
+    public static void RpcSyncProgress(SaunerAbility ability, byte stage, float remaining, bool won)
+    {
+        if (stage > (byte)Sauner.SaunerState.ObservationDeck) return;
+        var state = (Sauner.SaunerState)stage;
+        if (ability._state != state) ability.FadeOutAudio();
+        ability._state = state;
+        ability._timer = remaining;
+        ability._winHandled = won;
     }
 
     private void TickTimer(bool insideRoom, bool inMeeting)
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true) return;
         if (_winHandled) return;
         if (!insideRoom || inMeeting) return;
 
@@ -495,14 +534,17 @@ public class SaunerAbility : AbilityBase
         }
     }
 
-    private static bool CheckRoom(Sauner.SaunerState room, Vector2 nowpos)
+    internal static bool CheckRoom(Sauner.SaunerState room, Vector2 nowpos)
+        => CheckRoom(room, nowpos.x, nowpos.y);
+
+    internal static bool CheckRoom(Sauner.SaunerState room, float x, float y)
     {
         // ステージごとに矩形内かどうかを判定
         return room switch
         {
-            Sauner.SaunerState.Darkroom => CheckPos(new(11.125f, 3.2f), new(13.8f, 0.9f), nowpos),
-            Sauner.SaunerState.Shower => CheckPos(new(20.3f, 3.5f), new(24.9f, 1.4f), nowpos),
-            Sauner.SaunerState.ObservationDeck => CheckPos(new(-14.7f, -13.95f), new(11.1f, -17f), nowpos),
+            Sauner.SaunerState.Darkroom => 11.125f <= x && x <= 13.8f && 0.9f <= y && y <= 3.2f,
+            Sauner.SaunerState.Shower => 20.3f <= x && x <= 24.9f && 1.4f <= y && y <= 3.5f,
+            Sauner.SaunerState.ObservationDeck => -14.7f <= x && x <= 11.1f && -17f <= y && y <= -13.95f,
             _ => false
         };
     }

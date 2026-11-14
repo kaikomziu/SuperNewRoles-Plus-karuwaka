@@ -9,6 +9,7 @@ using SuperNewRoles.Modules;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Ability;
 using System.Linq;
+using SuperNewRoles.Mode;
 
 namespace SuperNewRoles.Roles.Impostor;
 
@@ -55,21 +56,27 @@ public class OverKillerAbility : AbilityBase
             onlyCrewmates: () => true
         ),
         new AbilityParentAbility(this));
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            SubscribeWithAbility(MurderEvent.Instance, HandleMurderEvent);
     }
 
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
         SubscribeWithAbility(MurderEvent.Instance, HandleMurderEvent);
     }
 
     private void HandleMurderEvent(MurderEventData data)
     {
+        if (!SHRNativeCorpseBatch.IsAuthority(ModeManager.IsMode(ModeId.SuperHostRoles),
+            AmongUsClient.Instance?.AmHost == true, Player.AmOwner)) return;
         if (data.killer?.PlayerId != Player.PlayerId) return;
+        if (!data.resultFlags.HasFlag(MurderResultFlags.Succeeded)) return;
         if (data.resultFlags.HasFlag(MurderResultFlags.FailedError) || data.resultFlags.HasFlag(MurderResultFlags.FailedProtected)) return;
 
         // 通常のキルで生成される死体を含めて設定値の数になるよう、追加分だけ生成する。
-        int additionalBodyCount = Math.Max(0, OverKiller.OverKillerKillCount - 1);
+        int additionalBodyCount = SHRNativeCorpseBatch.AdditionalBodies(OverKiller.OverKillerKillCount);
         CreateMultipleBodies(data.target, additionalBodyCount);
     }
 
@@ -103,6 +110,9 @@ public class OverKillerAbility : AbilityBase
             Vector3[] chunk = positionsToScatter.Skip(i).Take(chunkSize).ToArray();
             RpcCreateMultipleBodies(target.PlayerId, chunk);
         }
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            foreach (var viewer in PlayerControl.AllPlayerControls.ToArray())
+                if (SHRPlayerOptions.IsVanillaGuest(viewer)) SHRNativeCorpseBatch.Create(viewer, target, positionsToScatter.ToArray());
     }
 
     [CustomRPC]

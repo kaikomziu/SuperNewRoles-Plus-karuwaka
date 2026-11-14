@@ -1,6 +1,7 @@
 using AmongUs.GameOptions;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Neutral;
 
 namespace SuperNewRoles.Roles.Ability;
@@ -62,7 +63,7 @@ public class JFriendAbility : AbilityBase
     }
     private void RecalucateTaskComplete(PlayerControl player)
     {
-        if (!Player.AmOwner) return;
+        if (!Player.AmOwner && !(ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)) return;
         if (player != Player) return;
         if (!Data.CouldKnowJackals) _canKnowJackal = false;
         else

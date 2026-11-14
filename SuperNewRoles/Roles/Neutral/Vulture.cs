@@ -5,6 +5,8 @@ using AmongUs.GameOptions;
 using Hazel;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
+using SuperNewRoles.Events.PCEvents;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Modules;
 using SuperNewRoles.Modules.Events.Bases;
 using SuperNewRoles.Patches;
@@ -17,6 +19,7 @@ namespace SuperNewRoles.Roles.Neutral;
 
 class Vulture : RoleBase<Vulture>
 {
+    internal static readonly HashSet<int> SHREatenBodies = new();
     public override RoleId Role { get; } = RoleId.Vulture;
     public override Color32 RoleColor { get; } = new Color32(139, 69, 19, 255); // 茶色
     public override List<Func<AbilityBase>> Abilities { get; } = [
@@ -71,6 +74,54 @@ public class EatDeadBodyAbility : CustomButtonBase
 {
     private readonly VultureData _data;
     private int _eatenBodies = 0;
+    private float shrReadyAt;
+    private bool shrInitialized;
+    internal float SHRRemaining => Math.Max(0f, shrReadyAt - Time.unscaledTime);
+    internal string SHRStatus => $" [{_eatenBodies}/{_data.RequiredBodies}]"
+        + (SHRRemaining > 0f ? $" ({Mathf.CeilToInt(SHRRemaining)}s)" : "");
+
+    public override void AttachToAlls()
+    {
+        base.AttachToAlls();
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles) || AmongUsClient.Instance?.AmHost != true) return;
+        SubscribeWithAbility(FixedUpdateEvent.Instance, () =>
+        {
+            if (shrInitialized || HudManager.Instance?.IsIntroDisplayed != false
+                || AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started) return;
+            shrInitialized = true;
+            shrReadyAt = Time.unscaledTime + SHRKillRequests.InitialCooldown(DefaultTimer,
+                SuperNewRoles.CustomOptions.Categories.GameSettingOptions.InitialCooldown);
+        });
+        SubscribeWithAbility(WrapUpEvent.Instance, _ => shrReadyAt = Time.unscaledTime + DefaultTimer);
+        if (SHRPlayerOptions.IsVanillaGuest(Player.Player))
+            Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Pet, _ => TryEatSHR(),
+                () => shrInitialized && Player.IsAlive() && SHRRemaining <= 0f && HasNearbyDeadBody()), new AbilityParentAbility(this));
+    }
+
+    internal bool TryEatSHR()
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || !shrInitialized || !Player.IsAlive() || SHRRemaining > 0f || MeetingHud.Instance != null
+            || ExileController.Instance != null || SHRAntiBlackout.Active || Player.Player.inVent) return false;
+        var body = UnityEngine.Object.FindObjectsOfType<DeadBody>()
+            .Where(body => body != null && !body.Reported && !Vulture.SHREatenBodies.Contains(body.ParentId)
+                && Vector2.Distance(Player.GetTruePosition(), body.TruePosition) <= Player.MaxReportDistance
+                && !PhysicsHelpers.AnythingBetween(Player.GetTruePosition(), body.TruePosition, Constants.ShipAndObjectsMask, false))
+            .OrderBy(body => Vector2.Distance(Player.GetTruePosition(), body.TruePosition)).FirstOrDefault();
+        if (body == null) return false;
+        RpcEatDeadBody(body.ParentId, this);
+        shrReadyAt = Time.unscaledTime + DefaultTimer;
+        Timer = DefaultTimer;
+        CheckWinCondition();
+        SHRRoleNameDisplay.Refresh();
+        return true;
+    }
+
+    [CustomRPC]
+    public static void RpcRequestSHREat(EatDeadBodyAbility ability)
+    {
+        if (ability != null) ability.TryEatSHR();
+    }
 
     public EatDeadBodyAbility(VultureData data)
     {
@@ -119,6 +170,11 @@ public class EatDeadBodyAbility : CustomButtonBase
 
     public override void OnClick()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            RpcRequestSHREat(this);
+            return;
+        }
         // 近くの死体を探して食べる
         foreach (Collider2D collider in Physics2D.OverlapCircleAll(Player.GetTruePosition(), Player.MaxReportDistance, Constants.PlayersOnlyMask))
         {
@@ -159,6 +215,8 @@ public class EatDeadBodyAbility : CustomButtonBase
     [CustomRPC]
     public static void RpcEatDeadBody(int parentId, EatDeadBodyAbility ability)
     {
+        bool shr = ModeManager.IsMode(ModeId.SuperHostRoles);
+        if (shr && !Vulture.SHREatenBodies.Add(parentId)) return;
         bool ateOrpheusRitualCorpse = false;
         bool ateDeadBody = false;
         foreach (DeadBody deadBody in UnityEngine.Object.FindObjectsOfType<DeadBody>())
@@ -170,7 +228,7 @@ public class EatDeadBodyAbility : CustomButtonBase
                 GameObject.Destroy(deadBody.gameObject);
             }
         }
-        if (!ateDeadBody)
+        if (!ateDeadBody && !shr)
             return;
         if (ateOrpheusRitualCorpse)
             OrpheusMainAbility.MarkCorpseUnavailableFromExternalUse((byte)parentId);

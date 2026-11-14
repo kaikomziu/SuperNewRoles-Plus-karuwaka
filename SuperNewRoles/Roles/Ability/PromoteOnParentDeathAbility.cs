@@ -2,6 +2,7 @@ using System;
 using AmongUs.GameOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 
 namespace SuperNewRoles.Roles.Ability;
 
@@ -24,10 +25,19 @@ public class PromoteOnParentDeathAbility : AbilityBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+    }
+
+    public override void AttachToAlls()
+    {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
     }
     private void OnFixedUpdate()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (SHRAntiBlackout.Active || HudManager.Instance?.IsIntroDisplayed != false
+            || AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver)) return;
         if (_hasPromoted) return;
         if (IsOwnerStillOriginalRole()) return;
         Promote();
@@ -67,5 +77,6 @@ public class PromoteOnParentDeathAbility : AbilityBase
         NameText.UpdateAllNameInfo();
         // Playerはこの時点でnullになってるのでexPlayerを渡す
         onPromoted?.Invoke(player);
+        SHRRoleAssignment.RefreshChangedRole(player);
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using AmongUs.GameOptions;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Roles.Ability;
@@ -54,6 +55,7 @@ public class LoversBreakerAbility : TargetCustomButtonBase
     private byte _pendingCountTargetId = byte.MaxValue;
 
     private int _successCount;
+    internal string SHRStatus => $" ({_successCount}/{Data.WinKillCount})";
 
     public LoversBreakerAbility(LoversBreakerData data)
     {
@@ -67,6 +69,14 @@ public class LoversBreakerAbility : TargetCustomButtonBase
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
         SubscribeWithAbility(DieEvent.Instance, OnDie);
         SubscribeWithAbility(MurderEvent.Instance, OnMurder);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true && SHRPlayerOptions.IsVanillaGuest(Player.Player))
+            Player.AttachAbility(new CustomKillButtonAbility(() => true, () => Data.KillCooldown, () => false,
+                customKillHandler: target =>
+                {
+                    Target = target;
+                    OnClick();
+                    return true;
+                }), new AbilityParentAbility(this));
     }
 
     public override void DetachToAlls()
@@ -102,6 +112,7 @@ public class LoversBreakerAbility : TargetCustomButtonBase
     }
     private void CheckWin()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true) return;
         if (!Data.IsDeathWin && Player.IsDead()) return;
         if (_successCount >= Data.WinKillCount && !ExPlayerControl.ExPlayerControls.Any(p => p.IsLovers() && p.IsAlive()))
         {
@@ -123,19 +134,32 @@ public class LoversBreakerAbility : TargetCustomButtonBase
             ExPlayerControl target = Target;
             byte targetId = target.Role == RoleId.Cupid ? byte.MaxValue : target.PlayerId;
             _pendingCountTargetId = targetId;
-            ExPlayerControl.LocalPlayer.RpcCustomDeath(target, CustomDeathType.Kill);
+            Player.RpcCustomDeath(target, CustomDeathType.Kill);
             if (_pendingCountTargetId == targetId)
                 _pendingCountTargetId = byte.MaxValue;
             CheckWin();
         }
         else
         {
-            ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
+            Player.RpcCustomDeath(CustomDeathType.Suicide);
         }
     }
 
     private void OnMurder(MurderEventData data)
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            if (AmongUsClient.Instance?.AmHost != true || data.killer != Player || data.target == Player
+                || !data.resultFlags.HasFlag(MurderResultFlags.Succeeded)) return;
+            if (data.target.Role != RoleId.Cupid && (data.target.IsLovers() || data.target.Role == RoleId.Truelover))
+            {
+                _pendingCountTargetId = byte.MaxValue;
+                _successCount++;
+                RpcSyncCount(_successCount);
+                CheckWin();
+            }
+            return;
+        }
         if (!Player.AmOwner || _pendingCountTargetId == byte.MaxValue)
             return;
         if (data.killer?.PlayerId != Player.PlayerId || data.target?.PlayerId != _pendingCountTargetId)

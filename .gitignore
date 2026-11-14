@@ -17,6 +17,7 @@ hatstest.bundle
 *.trx
 *.log
 *.log.txt
+*.md
 .agents/
 CodexDevAutomation/
 SuperNewRoles.Harmony.Tests/bin/

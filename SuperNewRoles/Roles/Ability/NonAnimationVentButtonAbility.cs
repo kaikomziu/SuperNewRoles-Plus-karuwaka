@@ -61,6 +61,7 @@ public class NonAnimationVentButtonAbility : CustomVentAbility
         Player.Player.Visible = false;
         Player.Player.inVent = true;
         Player.NetTransform.SnapTo(inVent.transform.position);
+        SuperNewRoles.Mode.SHRShamanAbility.SendNativeVent(Player, id, true);
     }
     [CustomRPC]
     public void RpcNonAnimationExitVent(int id)
@@ -76,6 +77,7 @@ public class NonAnimationVentButtonAbility : CustomVentAbility
         Player.Player.moveable = true;
         Player.Player.Visible = true;
         Player.Player.inVent = false;
+        SuperNewRoles.Mode.SHRShamanAbility.SendNativeVent(Player, id, false);
     }
 
     private static void UpdateVentilationIfAvailable(VentilationSystem.Operation operation, int ventId)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Roles.Modifiers;
 using SuperNewRoles.Roles.Neutral;
@@ -32,6 +33,9 @@ public class CreateLoversAbility : TargetCustomButtonBase
     public float _timeLimit { get; }
 
     private bool _created = false;
+    internal bool Created => _created;
+    internal float TimeRemaining => Math.Max(0f, _timeLimit - _currentTimer);
+    internal bool CanTargetSHR(ExPlayerControl target) => IsLoversTargetable(target) && !ShouldIgnoreTarget(target);
     public override bool OnlyCrewmates => false;
     private float _currentTimer = 0f;
     public override Func<ExPlayerControl, bool> IsTargetable => IsLoversTargetable;
@@ -68,6 +72,8 @@ public class CreateLoversAbility : TargetCustomButtonBase
             CurrentTarget = Player;
         else
             CurrentTarget = null;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true && !Player.AmOwner)
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
     }
 
     private bool IsLoversTargetable(ExPlayerControl player)
@@ -95,13 +101,16 @@ public class CreateLoversAbility : TargetCustomButtonBase
     }
     private void OnFixedUpdate()
     {
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
+        if (Player.IsDead() || Player.Data.Disconnected) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver)) return;
         if (ModHelpers.Not(_enabledTimeLimit && !_created)) return;
-        if (FastDestroyableSingleton<HudManager>.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null) return;
+        if (HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null
+            || ModeManager.IsMode(ModeId.SuperHostRoles) && (Player.IsWaitingSpawn() || SHRAntiBlackout.Active)) return;
         _currentTimer += Time.deltaTime;
         if (_currentTimer >= _timeLimit)
         {
-            ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
+            if (!ModeManager.IsMode(ModeId.SuperHostRoles) || AmongUsClient.Instance?.AmHost == true)
+                Player.RpcCustomDeath(CustomDeathType.Suicide);
         }
     }
 
@@ -119,6 +128,17 @@ public class CreateLoversAbility : TargetCustomButtonBase
             RpcCustomCreateLovers(CurrentTarget, Target);
             _callback?.Invoke([CurrentTarget, Target]);
         }
+    }
+
+    internal bool TryUseSHR()
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !Player.IsAlive() || _created) return false;
+        ExPlayerControl target = SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player,
+            isTargetable: CanTargetSHR);
+        if (target == null) return false;
+        Target = target;
+        OnClick();
+        return true;
     }
     [CustomRPC]
     public void RpcCustomCreateLovers(ExPlayerControl playerA, ExPlayerControl playerB)

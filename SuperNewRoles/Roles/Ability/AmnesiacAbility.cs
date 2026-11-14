@@ -1,8 +1,11 @@
 using System;
+using System.Linq;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using AmongUs.GameOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Impostor;
 using SuperNewRoles.Roles.Neutral;
 using UnityEngine;
@@ -19,6 +22,14 @@ public class AmnesiacAbility : AbilityBase
 
     public override void AttachToLocalPlayer()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
+        SubscribeWithAbility(CalledMeetingEvent.Instance, OnCalledMeeting);
+        SubscribeWithAbility(MeetingCloseEvent.Instance, OnMeetingClose);
+    }
+
+    public override void AttachToAlls()
+    {
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles) || AmongUsClient.Instance?.AmHost != true) return;
         SubscribeWithAbility(CalledMeetingEvent.Instance, OnCalledMeeting);
         SubscribeWithAbility(MeetingCloseEvent.Instance, OnMeetingClose);
     }
@@ -76,10 +87,18 @@ public class AmnesiacAbility : AbilityBase
         FastDestroyableSingleton<RoleManager>.Instance.SetRole(amnesiac.Player, newRole);
 
         deadPlayer.SetRole(targetRoleId, recordHistory: false);
-        amnesiac.CopyTaskProgressFrom(deadPlayer);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true && SHRPlayerOptions.IsVanillaGuest(amnesiac.Player))
+        {
+            var tasks = deadPlayer.Data.Tasks?.ToArray() ?? Array.Empty<NetworkedPlayerInfo.TaskInfo>();
+            amnesiac.Data.RpcSetTasks(new Il2CppStructArray<byte>(tasks.Select(task => task.TypeId).ToArray()));
+            for (int i = 0; i < tasks.Length; i++)
+                if (tasks[i].Complete) amnesiac.Player.RpcCompleteTask((uint)i);
+        }
+        else amnesiac.CopyTaskProgressFrom(deadPlayer);
         // 役職変更後にゲーム状態を再チェック
         new LateTask(() =>
         {
+            SHRRoleAssignment.RefreshChangedRole(amnesiac);
             // エクスプレイヤーコントロールの名前テキストを更新
             NameText.UpdateAllNameInfo();
         }, 0.1f, "AmnesiacAbilityUpdateNameInfo");

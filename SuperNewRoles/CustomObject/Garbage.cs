@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using Hazel;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.CrewMate;
@@ -33,6 +34,7 @@ public class Garbage
     public static void ClearAndReload()
     {
         AllGarbage = new();
+        SHRWellBehaverAbility.ResetIndices();
     }
 
     public GameObject GarbageObject;
@@ -62,6 +64,11 @@ public class Garbage
         {
             ExPlayerControl player = PlayerControl.LocalPlayer;
             if (player.Role != RoleId.WellBehaver || player.Data.IsDead) return;
+            if (ModeManager.IsMode(ModeId.SuperHostRoles))
+            {
+                SHRWellBehaverAbility.RpcRequestPickup(player, madeBy.PlayerId, index);
+                return;
+            }
             if (Vector2.Distance(GarbageObject.transform.position, player.GetTruePosition()) <= Distance)
             {
                 Logger.Info($"{GarbageObject.name}を削除", "Garbage");

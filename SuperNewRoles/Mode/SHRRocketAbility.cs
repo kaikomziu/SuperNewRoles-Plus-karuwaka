@@ -28,8 +28,7 @@ public sealed class SHRRocketAbility : AbilityBase
 
     public override void AttachToAlls()
     {
-        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Phantom, _ => Grab(), CanGrab), new AbilityParentAbility(this));
-        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Pet, _ => Launch(), CanLaunch), new AbilityParentAbility(this));
+        Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Phantom, _ => Launch(), CanLaunch), new AbilityParentAbility(this));
         SubscribeWithAbility(FixedUpdateEvent.Instance, Tick);
         SubscribeWithAbility(WrapUpEvent.Instance, _ => Reset());
     }
@@ -37,19 +36,20 @@ public sealed class SHRRocketAbility : AbilityBase
     private void Reset()
     {
         readyAt = Time.unscaledTime + Cooldown;
-        SHRPlayerOptions.Send(Player.Player, abilityCooldown: Remaining, resetAbility: Player.IsAlive(),
-            killCooldown: 0.001f, resetKill: Player.IsAlive());
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: 0.001f, resetAbility: Player.IsAlive(),
+            killCooldown: Remaining, resetKill: Player.IsAlive());
     }
 
     private bool CanGrab() => initialized && Player.IsAlive() && Remaining <= 0f && RocketAbility?.GrabAbility?.FindSHRTarget() != null;
     private bool CanLaunch() => initialized && Player.IsAlive() && RocketAbility?.GrabAbility?.GrabbedPlayers.Count > 0;
-    private void Grab()
+    internal bool TryGrabFromKill(PlayerControl target)
     {
-        if (!CanGrab() || RocketAbility.GrabAbility.TryGrabSHR() != true) return;
+        if (!SHRAbilityTriggerPatches.CanActivate(Player.Player) || !CanGrab()
+            || RocketAbility.GrabAbility.TryGrabSHR(target) != true) return false;
         Reset();
         SHRRoleNameDisplay.Refresh();
+        return true;
     }
-    internal bool TryLaunchFromKill() => SHRAbilityTriggerPatches.CanActivate(Player.Player) && Launch();
     private bool Launch()
     {
         if (!CanLaunch() || RocketAbility.LaunchAbility.TryLaunchSHR() != true) return false;
@@ -65,7 +65,7 @@ public sealed class SHRRocketAbility : AbilityBase
             || Player?.Data == null || Player.Data.Disconnected || HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed) return;
         initialized = true;
         readyAt = Time.unscaledTime + SHRKillRequests.InitialCooldown(Cooldown, GameSettingOptions.InitialCooldown);
-        SHRPlayerOptions.Send(Player.Player, abilityCooldown: Remaining, resetAbility: true, killCooldown: 0.001f, resetKill: true);
+        SHRPlayerOptions.Send(Player.Player, abilityCooldown: 0.001f, resetAbility: true, killCooldown: Remaining, resetKill: true);
     }
 
     internal string Status => " [" + ModTranslation.GetString("RocketGrabButtonText") + ": " + (RocketAbility?.GrabAbility?.GrabbedPlayers.Count ?? 0) + "]";

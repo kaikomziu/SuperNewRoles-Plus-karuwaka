@@ -7,6 +7,7 @@ using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles.Ability;
 using SuperNewRoles.Roles.Ability.CustomButton;
@@ -94,6 +95,18 @@ public class HitmanAbility : AbilityBase
     private int _failedCount;
     private int _successCount;
     private float _timer;
+    internal float TargetTimeRemaining => _timer;
+    internal static bool CanTickSHRClock(bool started, bool gameOver, bool intro, bool meeting, bool waitingSpawn, bool blackout)
+        => started && !gameOver && !intro && !meeting && !waitingSpawn && !blackout;
+    private bool SHRClockRunning => CanTickSHRClock(
+        AmongUsClient.Instance?.GameState == InnerNet.InnerNetClient.GameStates.Started,
+        AmongUsClient.Instance?.IsGameOver != false, HudManager.Instance?.IsIntroDisplayed != false,
+        MeetingHud.Instance != null || ExileController.Instance != null, Player.IsWaitingSpawn(), SHRAntiBlackout.Active);
+    internal string SHRStatus => ModTranslation.GetString("HitmanFaildTimer", Mathf.CeilToInt(Mathf.Max(0f, _timer)).ToString())
+        + $" ({_successCount}/{Data.WinKillCount})" + (Data.IsOutMission ? $" ({_failedCount}/{Data.OutMissionLimit})" : "")
+        + (_currentTarget?.IsAlive() == true ? "\n" + SHRCamouflagerController.OriginalName(_currentTarget.Player) + " "
+            + SHRBatchRoleAbility.DirectionArrow(_currentTarget.transform.position.x - Player.transform.position.x,
+                _currentTarget.transform.position.y - Player.transform.position.y) : "");
 
     private Arrow ArrowToTarget;
 
@@ -127,6 +140,13 @@ public class HitmanAbility : AbilityBase
         Player.AttachAbility(_impostorVisionAbility, new AbilityParentAbility(this));
 
         SubscribeWithAbility(NameTextUpdateEvent.Instance, OnNameTextUpdate);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+            SubscribeWithAbility(MurderEvent.Instance, OnMurder);
+            SubscribeWithAbility(MeetingCloseEvent.Instance, OnMeetingClose);
+            reSelect();
+        }
     }
     private List<ExPlayerControl> GetUiTargets()
     {
@@ -140,10 +160,14 @@ public class HitmanAbility : AbilityBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
-        SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
-        SubscribeWithAbility(MurderEvent.Instance, OnMurder);
-        SubscribeWithAbility(MeetingCloseEvent.Instance, OnMeetingClose);
-        reSelect();
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+            SubscribeWithAbility(MurderEvent.Instance, OnMurder);
+            SubscribeWithAbility(MeetingCloseEvent.Instance, OnMeetingClose);
+            reSelect();
+        }
+        else if (AmongUsClient.Instance?.AmHost != true) SubscribeWithAbility(FixedUpdateEvent.Instance, UpdateClientArrow);
         ArrowToTarget = new Arrow(Color.red);
     }
     public override void DetachToLocalPlayer()
@@ -164,10 +188,12 @@ public class HitmanAbility : AbilityBase
     }
     private void OnFixedUpdate()
     {
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
-        if (FastDestroyableSingleton<HudManager>.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null) return;
+        if (Player.IsDead() || Player.Data.Disconnected) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && !SHRClockRunning) return;
+        if (HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null
+            || Player.IsWaitingSpawn() || SHRAntiBlackout.Active) return;
         _timer -= Time.fixedDeltaTime;
-        if (_currentTarget == null || _currentTarget.IsDead())
+        if (_currentTarget == null || _currentTarget.IsDead() || _currentTarget.Data.Disconnected)
         {
             reSelect();
             return;
@@ -176,7 +202,7 @@ public class HitmanAbility : AbilityBase
         if (_timer <= 0)
         {
             IncreaseFailedCount();
-            NameText.UpdateNameInfo(ExPlayerControl.LocalPlayer);
+            NameText.UpdateNameInfo(Player);
             reSelect();
         }
     }
@@ -185,24 +211,42 @@ public class HitmanAbility : AbilityBase
         if (!Data.ResetTargetOnMeeting || Player.IsDead()) return;
 
         // 会議でのターゲット変更は成功・失敗のどちらにも数えない。
-        reSelect();
         _timer = Data.ChangeTargetTime;
+        reSelect();
     }
     private void reSelect()
     {
-        _currentTarget = ModHelpers.GetRandom(ExPlayerControl.ExPlayerControls.Where(p => !p.AmOwner && p.IsAlive()).ToList());
+        var candidates = ExPlayerControl.ExPlayerControls.Where(p => p != Player && p.Data != null && !p.Data.Disconnected && p.IsAlive()).ToList();
+        _currentTarget = candidates.Count > 0 ? ModHelpers.GetRandom(candidates) : null;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            RpcSyncTarget(this, _currentTarget, _timer);
+    }
+
+    [CustomRPC]
+    public static void RpcSyncTarget(HitmanAbility ability, ExPlayerControl target, float timer)
+    {
+        if (ability == null) return;
+        ability._currentTarget = target;
+        ability._timer = timer;
+    }
+
+    private void UpdateClientArrow()
+    {
+        if (Player.IsDead() || Player.Data.Disconnected || !SHRClockRunning) return;
+        _timer = Mathf.Max(0f, _timer - Time.fixedDeltaTime);
+        if (_currentTarget?.IsAlive() == true) ArrowToTarget?.Update(_currentTarget.transform.position);
     }
     private void IncreaseFailedCount()
     {
         _timer = Data.ChangeTargetTime;
         _failedCount++;
         if (Data.IsOutMission && _failedCount >= Data.OutMissionLimit)
-            ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
+            Player.RpcCustomDeath(CustomDeathType.Suicide);
         RpcSyncCount();
     }
     public void OnMurder(MurderEventData data)
     {
-        if (ExPlayerControl.LocalPlayer.IsDead()) return;
+        if (Player.IsDead()) return;
         if (data.killer != Player) return;
         if (!data.resultFlags.HasFlag(MurderResultFlags.Succeeded)) return;
         if (_currentTarget == data.target)
@@ -224,20 +268,21 @@ public class HitmanAbility : AbilityBase
     }
     private void RpcSyncCount()
     {
-        RpcSyncCount(this, _successCount, _failedCount);
+        RpcSyncCount(this, _successCount, _failedCount, _timer);
     }
 
     [CustomRPC]
-    public static void RpcSyncCount(HitmanAbility ability, int successCount, int failedCount)
+    public static void RpcSyncCount(HitmanAbility ability, int successCount, int failedCount, float remaining)
     {
         if (ability != null)
-            ability.SetCount(successCount, failedCount);
+            ability.SetCount(successCount, failedCount, remaining);
         else
             Logger.Error("HitmanAbility is null");
     }
-    private void SetCount(int successCount, int failedCount)
+    internal void SetCount(int successCount, int failedCount, float remaining)
     {
         _successCount = successCount;
         _failedCount = failedCount;
+        _timer = remaining;
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AmongUs.InnerNet.GameDataMessages;
+using HarmonyLib;
 using Hazel;
 using InnerNet;
 using SuperNewRoles.Modules;
@@ -18,15 +19,43 @@ internal sealed class SHRHiddenSources
     internal bool Matches(PlayerControl viewer) => sources.Values.Any(predicate => predicate(viewer));
 }
 
+internal sealed class SHRPrivateSnapClock
+{
+    private ushort last;
+    private bool known;
+    internal ushort Next(ushort actual, bool restoring)
+    {
+        ushort candidate = unchecked((ushort)(actual + (restoring ? 513 : 512)));
+        if (known && unchecked((short)(candidate - last)) <= 0) candidate = unchecked((ushort)(last + 1));
+        last = candidate;
+        known = true;
+        return candidate;
+    }
+    internal void ReserveExit() { last = unchecked((ushort)(last + 128)); known = true; }
+    internal int RestoreAdvance(ushort actual) => Math.Max(512, Math.Max(0, (int)unchecked((short)(last - actual))) + 256);
+}
+
 public static class SHRPrivatePlayerEffects
 {
+    internal static RpcCalls VentTransition(bool enter) => enter ? RpcCalls.EnterVent : RpcCalls.ExitVent;
+
     private sealed record HiddenViewer(PlayerControl Player, int VentId);
     private sealed record HiddenVent(ExPlayerControl Target, HiddenViewer[] Viewers);
     private static readonly Dictionary<byte, HiddenVent> Hidden = new();
     private static readonly Dictionary<byte, SHRHiddenSources> Requests = new();
+    private sealed record PendingPosition(ExPlayerControl Target, int GameId, HashSet<PlayerControl> Viewers)
+    {
+        internal float Due;
+    }
+    private sealed record PrivateClock(ExPlayerControl Target, PlayerControl Viewer, SHRPrivateSnapClock Clock);
+    private static readonly Dictionary<byte, PendingPosition> Restoring = new();
+    private static readonly Dictionary<(byte Target, byte Viewer), PrivateClock> SnapClocks = new();
 
-    internal static bool ScientistShouldHide(bool self, bool vanilla, bool impostor, bool dead, bool lighterCanSee, bool lighterActive)
-        => ShouldHideFrom(self, vanilla, impostor) && !dead && !(lighterCanSee && lighterActive);
+    internal static (float X, float Y) VentLanding(float x, float y, float ventOffsetX, float ventOffsetY, float colliderOffsetX, float colliderOffsetY)
+        => (x + ventOffsetX - colliderOffsetX, y + ventOffsetY - colliderOffsetY);
+
+    internal static bool ScientistShouldHide(bool self, bool vanilla, bool impostor, bool dead, bool lighterCanSee, bool lighterActive, bool scientistIsImpostor = true)
+        => !self && vanilla && !(impostor && scientistIsImpostor) && !dead && !(lighterCanSee && lighterActive);
 
     internal static void SetHidden(ExPlayerControl target, object source, bool hidden, Func<PlayerControl, bool> predicate)
     {
@@ -104,16 +133,42 @@ public static class SHRPrivatePlayerEffects
 
     private static void RestorePosition(ExPlayerControl target, PlayerControl viewer)
     {
+        if (target?.Player == null || viewer == null || AmongUsClient.Instance == null) return;
         int gameId = AmongUsClient.Instance.GameId;
-        new LateTask(() =>
+        if (!Restoring.TryGetValue(target.PlayerId, out var pending) || pending.Target != target || pending.GameId != gameId)
+            Restoring[target.PlayerId] = pending = new PendingPosition(target, gameId, new());
+        pending.Viewers.Add(viewer);
+        pending.Due = Time.unscaledTime + 0.65f;
+    }
+
+    private static void RestorePositions()
+    {
+        var client = AmongUsClient.Instance;
+        if (client?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || client.GameState != InnerNetClient.GameStates.Started || client.IsGameOver)
         {
-            if (target?.Player == null || target.Data.Disconnected || !target.IsAlive() || IsHiddenFrom(target, viewer)
-                || AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.GameId != gameId
-                || !ModeManager.IsMode(ModeId.SuperHostRoles)
-                || AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started) return;
-            if (viewer?.Data != null && !viewer.Data.Disconnected && !target.Player.inVent)
-                SnapFor(target, viewer, target.transform.position, restoring: true);
-        }, 0.65f, "SHR restore hidden player position");
+            Restoring.Clear();
+            SnapClocks.Clear();
+            return;
+        }
+        foreach (var pair in Restoring.ToArray())
+        {
+            var pending = pair.Value;
+            var target = pending.Target;
+            if (pending.GameId != client.GameId || target?.Data == null || target.Data.Disconnected || target.IsDead())
+            {
+                Restoring.Remove(pair.Key);
+                continue;
+            }
+            if (Time.unscaledTime < pending.Due || MeetingHud.Instance != null || ExileController.Instance != null
+                || SHRAntiBlackout.Active || target.Player.inVent || target.NetTransform == null) continue;
+            Restoring.Remove(target.PlayerId);
+            if (!pending.Viewers.Any(viewer => viewer?.Data != null && !viewer.Data.Disconnected && !IsHiddenFrom(target, viewer))) continue;
+            int advance = SnapClocks.Values.Where(value => value.Target == target)
+                .Select(value => value.Clock.RestoreAdvance(target.NetTransform.lastSequenceId)).DefaultIfEmpty(512).Max();
+            SHRVanillaRpcRouter.Teleport(target, target.transform.position, force: true, sequenceAdvance: (ushort)Math.Min(32760, advance));
+            foreach (var key in SnapClocks.Where(pair => pair.Value.Target == target).Select(pair => pair.Key).ToArray()) SnapClocks.Remove(key);
+        }
     }
 
     private static void SendVent(ExPlayerControl target, PlayerControl viewer, int ventId, bool enter)
@@ -128,11 +183,17 @@ public static class SHRPrivatePlayerEffects
             writer.StartMessage(Tags.GameDataTo);
             writer.Write(AmongUsClient.Instance.GameId);
             writer.WritePacked(id);
-            if (enter) WriteSnap(vent.transform.position, false);
+            if (enter)
+            {
+                Vector2 offset = target.Player.Collider != null ? target.Player.Collider.offset : Vector2.zero;
+                var landing = VentLanding(vent.transform.position.x, vent.transform.position.y, vent.Offset.x, vent.Offset.y, offset.x, offset.y);
+                WriteSnap(new Vector2(landing.X, landing.Y), false);
+            }
             writer.StartMessage((byte)GameDataTypes.RpcFlag);
             writer.WritePacked(target.MyPhysics.NetId);
-            writer.Write((byte)(enter ? RpcCalls.EnterVent : RpcCalls.BootFromVent));
-            writer.WritePacked(ventId);
+            writer.Write((byte)VentTransition(enter));
+            if (enter) new RpcEnterVentMessage(target.MyPhysics.NetId, ventId).SerializeRpcValues(writer);
+            else new RpcExitVentMessage(target.MyPhysics.NetId, ventId).SerializeRpcValues(writer);
             writer.EndMessage();
             if (!enter) WriteSnap(target.transform.position, true);
             writer.EndMessage();
@@ -145,7 +206,7 @@ public static class SHRPrivatePlayerEffects
             writer.StartMessage((byte)GameDataTypes.RpcFlag);
             writer.WritePacked(target.NetTransform.NetId);
             writer.Write((byte)RpcCalls.SnapTo);
-            WriteSnapValues(writer, target, position, restoring);
+            WriteSnapValues(writer, target, position, restoring, viewer);
             writer.EndMessage();
         }
     }
@@ -160,10 +221,19 @@ public static class SHRPrivatePlayerEffects
         AmongUsClient.Instance.FinishRpcImmediately(writer);
     }
 
-    private static void WriteSnapValues(MessageWriter writer, ExPlayerControl target, Vector2 position, bool restoring)
+    private static void WriteSnapValues(MessageWriter writer, ExPlayerControl target, Vector2 position, bool restoring, PlayerControl viewer = null)
     {
         NetHelpers.WriteVector2(position, writer);
-        writer.Write(unchecked((ushort)(target.NetTransform.lastSequenceId + (restoring ? 35 : 34))));
+        if (viewer == null)
+        {
+            writer.Write(unchecked((ushort)(target.NetTransform.lastSequenceId + (restoring ? 35 : 34))));
+            return;
+        }
+        var key = (target.PlayerId, viewer.PlayerId);
+        if (!SnapClocks.TryGetValue(key, out var clock) || clock.Target != target || clock.Viewer != viewer)
+            SnapClocks[key] = clock = new PrivateClock(target, viewer, new());
+        writer.Write(clock.Clock.Next(target.NetTransform.lastSequenceId, restoring));
+        if (restoring) clock.Clock.ReserveExit();
     }
 
     internal static void Restore()
@@ -172,4 +242,7 @@ public static class SHRPrivatePlayerEffects
         Hidden.Clear();
         Requests.Clear();
     }
+
+    [HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
+    public static class RestoreUpdatePatch { public static void Postfix() => RestorePositions(); }
 }

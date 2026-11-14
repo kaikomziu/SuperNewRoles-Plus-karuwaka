@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Roles.Neutral;
 using SuperNewRoles.Events;
@@ -23,6 +24,13 @@ public class OrientalShamanAbility : AbilityBase
     private PlayerArrowsAbility _playerArrowsAbility;
 
     public ShermansServantAbility _servant;
+    internal bool CanCreateSHR(ExPlayerControl target) => _servantAbility?.CanCreateSidekickFor(target) == true;
+    internal bool TryCreateSHR(ExPlayerControl target)
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !CanCreateSHR(target)) return false;
+        _servantAbility.TryCreateSidekick(target);
+        return _servant?.Player == target;
+    }
 
     public OrientalShamanAbility(OrientalShamanData data)
     {
@@ -116,6 +124,7 @@ public class OrientalShamanAbility : AbilityBase
         // 名前の更新
         NameText.UpdateNameInfo(target);
         NameText.UpdateNameInfo(Player);
+        SHRRoleAssignment.RefreshChangedRole(target);
         // 式神作成時の処理
         Logger.Info($"OrientalShaman created servant: {target.Data.PlayerName}");
     }

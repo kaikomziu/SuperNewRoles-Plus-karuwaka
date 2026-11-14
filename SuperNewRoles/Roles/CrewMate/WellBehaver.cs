@@ -8,6 +8,7 @@ using SuperNewRoles.CustomObject;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles.Ability;
 using SuperNewRoles.Roles.Ability.CustomButton;
@@ -57,6 +58,11 @@ public class WellBehaverButtonAbility : CustomButtonBase
 
     public override void OnClick()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            SHRWellBehaverAbility.RpcRequestPickup(Player, -1, -1);
+            return;
+        }
         Garbage garbage = null;
         float min_distance = float.MaxValue;
         Vector2 truepos = PlayerControl.LocalPlayer.GetTruePosition();
@@ -117,6 +123,7 @@ public class WellBehaverAbility : AbilityBase
 
     public override void AttachToLocalPlayer()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) return;
         SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
         SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
     }
@@ -159,10 +166,32 @@ public class WellBehaverAbility : AbilityBase
             ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
     }
 
+    internal void TickSHR()
+    {
+        if (Player.IsDead()) return;
+        _limitTrashCount = Data.LimitTrashCount * ExPlayerControl.ExPlayerControls.Count(x => x.Role == RoleId.WellBehaver);
+        if (garbager == null || garbager.Data == null || garbager.Data.IsDead || garbager.Data.Disconnected || garbager.PlayerId == Player.PlayerId)
+            ReAssignGarbager();
+        if (garbager == null || garbager.IsWaitingSpawn()) return;
+        timer += Time.fixedDeltaTime;
+        if (timer >= Data.FrequencyGarbageDumping)
+        {
+            timer = 0f;
+            RpcCreateGarbage(SHRWellBehaverAbility.FindDropPosition(garbager.transform.position), garbager, SHRWellBehaverAbility.NextIndex(), Data.AllPlayerCanSeeGarbage);
+        }
+        if (Garbage.AllGarbage.Count >= _limitTrashCount)
+            Player.RpcCustomDeath(CustomDeathType.Suicide);
+    }
+
+    internal void ResetSHRCarrier() => ReAssignGarbager();
+
     //
     private void ReAssignGarbager()
     {
-        garbager = ModHelpers.GetRandom(ExPlayerControl.ExPlayerControls.Where(x => !x.AmOwner && !x.Data.IsDead).ToList());
+        var candidates = ExPlayerControl.ExPlayerControls.Where(x => ModeManager.IsMode(ModeId.SuperHostRoles)
+            ? SHRWellBehaverAbility.CanCarry(Player.PlayerId, x.PlayerId, x.Data != null && !x.Data.IsDead && !x.Data.Disconnected)
+            : !x.AmOwner && !x.Data.IsDead).ToList();
+        garbager = candidates.Count == 0 ? null : ModHelpers.GetRandom(candidates);
     }
 
     [CustomRPC]

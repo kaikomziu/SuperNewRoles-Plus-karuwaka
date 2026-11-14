@@ -9,6 +9,7 @@ public class CanUseReportButtonAbility : AbilityBase
 {
     private Func<bool> _canUseReportButton;
     private bool _lastCanUseReportButton;
+    internal bool CanReport => _canUseReportButton?.Invoke() ?? true;
     public CanUseReportButtonAbility(Func<bool> canUseReportButton)
     {
         _canUseReportButton = canUseReportButton;

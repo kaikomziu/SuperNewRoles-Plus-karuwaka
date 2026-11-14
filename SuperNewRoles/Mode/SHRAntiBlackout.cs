@@ -46,9 +46,13 @@ public static class SHRAntiBlackout
         SHRMeetingChat.Restore();
         realExiled = tie ? null : exiled;
         deferredExile = ShouldDeferExile(players.Length, realExiled != null);
-        SHRBakeryExile.Prepare(exiled, tie, players.Length, states.Select(state => state.VotedForId));
-        var dummy = players.FirstOrDefault(p => !p.Data.IsDead && p.PlayerId != realExiled?.PlayerId && p.PlayerId != SHRBakeryExile.CarrierId)
-            ?? players.FirstOrDefault(p => p.PlayerId != realExiled?.PlayerId && p.PlayerId != SHRBakeryExile.CarrierId);
+        bool doubleExile = SHRBalancerExile.Prepare(tie);
+        SHRBakeryExile.Prepare(doubleExile ? SHRBalancerExile.CarrierData : exiled, doubleExile ? false : tie,
+            players.Length, states.Select(state => state.VotedForId));
+        var dummy = players.FirstOrDefault(p => !p.Data.IsDead && p.PlayerId != realExiled?.PlayerId
+                && p.PlayerId != SHRBakeryExile.CarrierId && p.PlayerId != SHRBalancerExile.CarrierId)
+            ?? players.FirstOrDefault(p => p.PlayerId != realExiled?.PlayerId && p.PlayerId != SHRBakeryExile.CarrierId
+                && p.PlayerId != SHRBalancerExile.CarrierId);
         if (dummy == null) return false;
         Active = true;
         completing = false;
@@ -160,6 +164,7 @@ public static class SHRAntiBlackout
             SHRRedRidingHoodGhosts.Refresh(viewer, force: true);
         }
         SHRBakeryExile.Restore();
+        SHRBalancerExile.Restore();
         Clear();
         Logger.Debug("Restored meeting roles and death states", "SHR.AntiBlackout");
     }
@@ -171,6 +176,7 @@ public static class SHRAntiBlackout
         realExiled = null;
         DeferredDeaths.Clear();
         DeferredRevives.Clear();
+        SHRBalancerExile.Clear();
     }
 
     [HarmonyPatch(typeof(MeetingHud), nameof(MeetingHud.RpcVotingComplete))]
@@ -187,6 +193,7 @@ public static class SHRAntiBlackout
                 if (viewer == null || viewer.AmOwner || viewer.Data == null || viewer.Data.Disconnected) continue;
                 int id = client.GetClientIdFromCharacter(viewer);
                 if (id < 0) continue;
+                if (SHRBalancerExile.SendVotingComplete(__instance, viewer, states, wasOverruled, overruleNonce)) continue;
                 if (SHRBakeryExile.SendVotingComplete(__instance, viewer, states, wasOverruled, overruleNonce)) continue;
                 bool defer = deferredExile && SHRPlayerOptions.IsVanillaGuest(viewer);
                 var writer = client.StartRpcImmediately(__instance.NetId, (byte)RpcCalls.VotingComplete, SendOption.Reliable, id);

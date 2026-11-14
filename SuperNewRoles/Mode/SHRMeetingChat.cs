@@ -1,3 +1,4 @@
+using System;
 using AmongUs.InnerNet.GameDataMessages;
 using HarmonyLib;
 using Hazel;
@@ -16,16 +17,42 @@ public static class SHRMeetingChat
     private static int privateSerialization;
     internal static bool IsSerializingPrivateState => privateSerialization != 0;
     private static bool showingLocalSystemMessage;
+    private static bool plainNames;
     public static bool Ready { get; private set; }
     private static bool IsHostSHR => AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost
         && ModeManager.IsMode(ModeId.SuperHostRoles);
     private static bool Active => IsHostSHR && meeting != null && MeetingHud.Instance == meeting;
+    internal static bool UsesPlainNames => Active && plainNames;
+
+    internal static string ChatName(PlayerControl subject, PlayerControl viewer)
+        => SHRMeetingNameBrightness.Apply(subject, viewer, SHRCamouflagerController.OriginalName(subject));
+
+    internal static string RestoreName(PlayerControl viewer)
+        => UsesPlainNames ? ChatName(viewer, viewer)
+            : SHRMeetingNameBrightness.Apply(viewer, viewer, SHRRoleNameDisplay.GetSelfDisplayName(viewer));
 
     internal static bool HideSpeaker(bool viewerDead, bool speakerDead, bool isSelf)
         => !viewerDead && !speakerDead && !isSelf;
 
     internal static string FormatAnnouncementText(string text)
         => "\n" + text.Trim('\r', '\n') + "\n";
+
+    internal static void WriteRelay(Action reveal, Action setChatName, Action sendChat, Action hide)
+    {
+        reveal();
+        setChatName();
+        sendChat();
+        hide();
+    }
+
+    private static void WriteName(MessageWriter writer, PlayerControl subject, string name)
+    {
+        writer.StartMessage((byte)GameDataTypes.RpcFlag);
+        writer.WritePacked(subject.NetId);
+        writer.Write((byte)RpcCalls.SetName);
+        new RpcSetNameMessage(subject.NetId, subject.Data.NetId, name).SerializeRpcValues(writer);
+        writer.EndMessage();
+    }
 
     public static void ShowLocalSystemMessage(string text, string title = null, bool textInName = false)
     {
@@ -51,7 +78,21 @@ public static class SHRMeetingChat
         if (!IsHostSHR) return;
         meeting = instance;
         Ready = false;
+        plainNames = false;
+        bool restarting = SHRBalancerMeeting.Active;
         int current = ++generation;
+        new LateTask(() =>
+        {
+            if (current != generation || !Active) return;
+            plainNames = true;
+            foreach (var viewer in PlayerControl.AllPlayerControls)
+            {
+                if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
+                foreach (var subject in PlayerControl.AllPlayerControls)
+                    if (subject?.Data != null && !subject.Data.Disconnected && !subject.notRealPlayer)
+                        subject.RpcSetNamePrivate(SHRMeetingNameBrightness.GetName(subject, viewer), viewer);
+            }
+        }, 1f, "SHR use plain chat names after meeting setup");
         new LateTask(() => Initialize(announce: true), 4.5f, "SHR hide meeting chat");
         new LateTask(() => Initialize(announce: false), 6.5f, "SHR refresh hidden meeting chat");
         void Initialize(bool announce)
@@ -59,13 +100,17 @@ public static class SHRMeetingChat
             if (current != generation || !Active) return;
             Ready = true;
             Refresh();
-            if (announce) SHRGuesserCommands.SendMeetingInstructions();
+            if (announce && !restarting)
+            {
+                SHRGuesserCommands.SendMeetingInstructions();
+                SHRVoteAbilityInstructions.SendMeetingInstructions();
+            }
         }
     }
 
     public static void Refresh()
     {
-        if (!Active || !Ready) return;
+        if (!Active || !Ready || SHRBalancerMeeting.Active) return;
         foreach (var viewer in PlayerControl.AllPlayerControls)
         {
             if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
@@ -78,6 +123,7 @@ public static class SHRMeetingChat
     {
         bool restore = IsHostSHR && meeting != null;
         meeting = null;
+        plainNames = false;
         Ready = false;
         generation++;
         if (!restore || SHRAntiBlackout.Active) return;
@@ -100,8 +146,8 @@ public static class SHRMeetingChat
             ((ExPlayerControl)viewer).Role, true, originalRole.IsImpostor);
         if (viewer.PlayerId == subject.PlayerId)
         {
+            if (ex.GetAbility<SHRNeutralActionAbility>() is { } neutralAction) role = neutralAction.ControlRole;
                 if (ex.GetAbility<SHRHackerMadmateAbility>() is { } hackerMadmate) role = hackerMadmate.ControlRole;
-                if (ex.GetAbility<SHREvilHackerAbility>() is { HasMadmateUse: false }) role = RoleTypes.Impostor;
             if (ex.GetAbility<SuperNewRoles.Roles.Crewmate.ChiefAbility>()?.CanAppointSHR == false)
                 role = RoleTypes.Crewmate;
             if (ex.Role == RoleId.Mafia)
@@ -115,6 +161,8 @@ public static class SHRMeetingChat
             if (ex.Role == RoleId.MadKiller && ex.GetAbility<MadKillerAbility>()?.IsAwakened == true)
                 role = RoleTypes.Impostor;
         }
+        role = SHRCatSupport.ViewRole(viewer, subject, role);
+        role = SHRSafecrackerAbility.ViewRole(viewer, subject, role);
         return subject.Data.IsDead ? originalRole.IsImpostor ? RoleTypes.ImpostorGhost : RoleTypes.CrewmateGhost : role;
     }
 
@@ -128,6 +176,7 @@ public static class SHRMeetingChat
         {
             var role = overrideRole ?? GetCurrentViewRole(viewer, subject);
             if (hide && HideSpeaker(viewer.Data.IsDead, dead, viewer.PlayerId == subject.PlayerId)) data.IsDead = true;
+            if (!overrideDead.HasValue && SHRReviveSync.IsRestoring(subject, viewer)) data.IsDead = true;
             if (overrideDead.HasValue) data.IsDead = overrideDead.Value;
             data.Role = RoleManager.Instance.GetRole(role);
             writer.StartMessage(1);
@@ -143,6 +192,9 @@ public static class SHRMeetingChat
             data.Role = originalRole;
         }
         string chiefName = SHRDatahackerInformation.GetName(viewer, subject) ?? SHRCrewRoleAbility.GetChiefDisplayName(viewer, subject);
+        chiefName = chiefName != null ? SHRMeetingNameBrightness.Apply(subject, viewer, chiefName)
+            : SHRRoleNameDisplay.IsInMeeting ? SHRMeetingNameBrightness.GetName(subject, viewer) : null;
+        if (UsesPlainNames) chiefName = ChatName(subject, viewer);
         SHRPets.AppendPetState(writer, subject, viewer);
         if (chiefName != null)
         {
@@ -210,13 +262,16 @@ public static class SHRMeetingChat
             try
             {
                 Start(writer, id);
-                WriteState(writer, viewer, speaker, hide: false);
-                writer.StartMessage((byte)GameDataTypes.RpcFlag);
-                writer.WritePacked(speaker.NetId);
-                writer.Write((byte)RpcCalls.SendChat);
-                writer.Write(text);
-                writer.EndMessage();
-                WriteState(writer, viewer, speaker, hide: true);
+                WriteRelay(() => WriteState(writer, viewer, speaker, hide: false),
+                    () => WriteName(writer, speaker, SHRMeetingNameBrightness.Apply(speaker, viewer,
+                        SHRCamouflagerController.OriginalName(speaker))), () =>
+                    {
+                        writer.StartMessage((byte)GameDataTypes.RpcFlag);
+                        writer.WritePacked(speaker.NetId);
+                        writer.Write((byte)RpcCalls.SendChat);
+                        writer.Write(text);
+                        writer.EndMessage();
+                    }, () => WriteState(writer, viewer, speaker, hide: true));
                 writer.EndMessage();
                 AmongUsClient.Instance.SendOrDisconnect(writer);
             }
@@ -249,7 +304,7 @@ public static class SHRMeetingChat
                 BeginRpc(RpcCalls.SendChat);
                 packet.Write(textInName ? text : FormatAnnouncementText(text));
                 packet.EndMessage();
-                WriteName(SHRRoleNameDisplay.GetSelfDisplayName(viewer));
+                WriteName(RestoreName(viewer));
                 packet.EndMessage();
                 AmongUsClient.Instance.SendOrDisconnect(packet);
             }

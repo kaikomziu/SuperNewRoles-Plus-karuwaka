@@ -75,16 +75,7 @@ public class RocketDeadbody : MonoBehaviour
             transform.position += movepos * Time.deltaTime * 60f;
             if ((transform.position - BasePos).y > 6f)
             {
-                IsFirework = true;
-                transform.localScale = Vector3.one * FireworksSize;
-                spriteRenderer.sprite = fireworkSprites.FirstOrDefault();
-                if (fireworkSound != null)
-                {
-                    AssetManager.PlaySoundFromBundle("RocketSound.wav", false);
-                }
-                isPlayingFirework = true;
-                animationTimer = 0f;
-                currentFrameIndex = 0;
+                BeginFirework();
             }
         }
         else if (isPlayingFirework)
@@ -103,5 +94,16 @@ public class RocketDeadbody : MonoBehaviour
                 spriteRenderer.sprite = fireworkSprites[currentFrameIndex];
             }
         }
+    }
+
+    public void BeginFirework()
+    {
+        IsFirework = true;
+        transform.localScale = Vector3.one * FireworksSize;
+        spriteRenderer.sprite = fireworkSprites.FirstOrDefault();
+        if (fireworkSound != null) AssetManager.PlaySoundFromBundle("RocketSound.wav", false);
+        isPlayingFirework = true;
+        animationTimer = 0f;
+        currentFrameIndex = 0;
     }
 }

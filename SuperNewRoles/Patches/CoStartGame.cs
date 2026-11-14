@@ -46,6 +46,7 @@ class AmongUsClientStartPatch
             ExPlayerControl.SetUpExPlayers();
             ProctedMessager.Init();
             OrpheusMainAbility.ResetForNewGame();
+            SuperNewRoles.Roles.Neutral.Vulture.SHREatenBodies.Clear();
             SuperTrophyManager.CoStartGame();
 
             // RoleBaseのClearAndReloadを一括実行
@@ -69,6 +70,8 @@ class AmongUsClientStartPatch
 
             PsychometristSharedState.CoStartGame();
             SquidSharedState.CoStartGame();
+            SuperNewRoles.Mode.SHRVentTrapEffects.Init();
+            SuperNewRoles.Mode.SHRNunNotice.Init();
 
             StartGameHandlerManager.OnStartGame();
         }

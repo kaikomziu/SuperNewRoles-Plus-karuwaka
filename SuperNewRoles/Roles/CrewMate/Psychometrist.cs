@@ -358,7 +358,7 @@ public sealed class PsychometristReadAbility : CustomButtonBase, IButtonEffect
     /// <param name="victimId">被害者のプレイヤーID</param>
     /// <param name="deviation">死亡時刻の誤差(秒)</param>
     /// <returns>死亡情報のテキスト</returns>
-    private string BuildDeathInfoText(byte victimId, int deviation)
+    internal string BuildDeathInfoText(byte victimId, int deviation)
     {
         var lines = new List<string>(2);
 
@@ -373,8 +373,7 @@ public sealed class PsychometristReadAbility : CustomButtonBase, IButtonEffect
         // 死亡時刻の表示
         if (victim != null && Data.IsCheckDeathTime && MurderDataManager.TryGetMurderData(victim, out var murderData))
         {
-            int seconds = (int)(DateTime.UtcNow - murderData.DeathTimeUtc).TotalSeconds + deviation;
-            if (seconds < 0) seconds = 0;
+            int seconds = SuperNewRoles.Mode.SHRPsychometristAbility.SecondsAgo(DateTime.UtcNow, murderData.DeathTimeUtc, deviation);
             lines.Add(ModTranslation.GetString("PsychometristSecondsAgoText", seconds));
         }
 

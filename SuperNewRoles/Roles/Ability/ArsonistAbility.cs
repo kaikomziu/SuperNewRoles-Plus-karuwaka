@@ -116,6 +116,10 @@ public class ArsonistAbility : AbilityBase
         return !_dousedPlayers.Contains(target.PlayerId);
     }
 
+    internal bool IsDousedSHR(ExPlayerControl target) => _dousedPlayers.Contains(target.PlayerId);
+    internal bool CanIgniteSHR => CanIgnite();
+    internal string SHRStatus => GetDouseProgressText();
+
     private void OnPlayerDoused(ExPlayerControl target)
     {
         if (!_dousedPlayers.Contains(target.PlayerId))
@@ -127,7 +131,7 @@ public class ArsonistAbility : AbilityBase
         // 自分以外の生存プレイヤー全員に油がついていたら点火可能
         foreach (var player in PlayerControl.AllPlayerControls)
         {
-            if (player == null || player.Data == null) continue;
+            if (player == null || player.Data == null || player.Data.Disconnected) continue;
             if (player.Data.IsDead) continue;
             if (player.PlayerId == Player.PlayerId) continue;
             if (!_dousedPlayers.Contains(player.PlayerId)) return false;
@@ -148,7 +152,7 @@ public class ArsonistAbility : AbilityBase
 
         foreach (var player in PlayerControl.AllPlayerControls)
         {
-            if (player == null || player.Data == null) continue;
+            if (player == null || player.Data == null || player.Data.Disconnected) continue;
             if (player.Data.IsDead) continue;
             if (player.PlayerId == Player.PlayerId) continue;
             if (_dousedPlayers.Contains(player.PlayerId)) continue;

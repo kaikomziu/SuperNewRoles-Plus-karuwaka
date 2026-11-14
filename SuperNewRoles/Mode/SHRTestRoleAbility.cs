@@ -25,6 +25,7 @@ public sealed class SHRTestRoleAbility : AbilityBase
     private static bool roundReady;
     internal bool SidekickCompleted { get; private set; }
     internal bool PhantomAbilityCompleted => SidekickCompleted
+        || (Player.Role == RoleId.Jackal && Player.GetAbility<JackalAbility>() is { } jackal && (jackal.CreatedSidekick || !jackal.JackData.CanCreateSidekick))
         || (Player.Role == RoleId.SideKiller && Player.GetAbility<SideKillerAbility>()?.madKillerAbility != null)
         || (Player.Role == RoleId.Samurai && Player.GetAbility<AreaKillButtonAbility>()?.IsUsed == true);
     internal bool TaskerImpostor { get; private set; }
@@ -66,6 +67,19 @@ public sealed class SHRTestRoleAbility : AbilityBase
         SHRRocketAbility.AttachIfSupported(player);
         SHRPusherAbility.AttachIfSupported(player);
         SHREvilHackerAbility.AttachIfSupported(player);
+        SHRNeutralRoleAbility.AttachIfSupported(player);
+        SHRNeutralActionAbility.AttachIfSupported(player);
+        SHRBlackHatHackerAbility.AttachIfSupported(player);
+        SHRSafecrackerAbility.AttachIfSupported(player);
+        SHRShamanAbility.AttachIfSupported(player);
+        SHRWaveCannonJackalAbility.AttachIfSupported(player);
+        SHRHackerMadmateAbility.AttachIfSupported(player);
+        SHRMadRaccoonAbility.AttachIfSupported(player);
+        SHRSquidAbility.AttachIfSupported(player);
+        SHRVentTrapperAbility.AttachIfSupported(player);
+        SHRWellBehaverAbility.AttachIfSupported(player);
+        SHRJumpDancerAbility.AttachIfSupported(player);
+        SHRPsychometristAbility.AttachIfSupported(player);
         if (!IsHostSHR || !NeedsVanillaControls(player) || TriggerFor(player.Role) == 0) return;
         if (player.Role == RoleId.Tasker && !Tasker.TaskerCanKill) return;
         Logger.Debug($"Binding player={player.PlayerId} role={player.Role} trigger={TriggerFor(player.Role)}", "SHR.Controls");
@@ -199,7 +213,6 @@ public sealed class SHRTestRoleAbility : AbilityBase
                 var target = FindSidekickTarget();
                 if (target != null && Player.GetAbility<JackalAbility>().SidekickAbility.TryCreateSidekick(target))
                 {
-                    SendRoleToAll(target.Player, RoleTypes.Crewmate);
                     SidekickCompleted = true;
                     SetSelfRole(Player.Player, RoleTypes.Impostor);
                 }
@@ -246,7 +259,7 @@ public sealed class SHRTestRoleAbility : AbilityBase
                 ResetInitialCooldown(SelfBomber.SelfBomberCooldown);
                 break;
             case RoleId.Jackal:
-                SetSelfRole(Player.Player, RoleTypes.Phantom);
+                SetSelfRole(Player.Player, PhantomAbilityCompleted ? RoleTypes.Impostor : RoleTypes.Phantom);
                 ResetInitialCooldown(Player.GetAbility<JackalAbility>().JackData.SidekickCooldown);
                 break;
             case RoleId.SideKiller:

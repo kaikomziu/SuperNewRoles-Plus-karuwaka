@@ -55,6 +55,17 @@ class Tuna : RoleBase<Tuna>
 
         public override void AttachToLocalPlayer()
         {
+            if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles)) return;
+            StartWatching();
+        }
+
+        public override void AttachToAlls()
+        {
+            if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true) StartWatching();
+        }
+
+        private void StartWatching()
+        {
             // プレイヤーの初期位置を記録
             _lastPosition = Player.transform.position;
 
@@ -82,6 +93,12 @@ class Tuna : RoleBase<Tuna>
 
             // 現在の位置を取得
             Vector2 currentPosition = Player.transform.position;
+            if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles) && Vector2.Distance(_lastPosition, currentPosition) > 2f)
+            {
+                _lastPosition = currentPosition;
+                _stopTimer = 0f;
+                return;
+            }
 
             // イントロ中は何もしない
             if (FastDestroyableSingleton<HudManager>.Instance.IsIntroDisplayed)
@@ -146,7 +163,11 @@ class Tuna : RoleBase<Tuna>
             if (Player.Data.IsDead) return;
 
             // プレイヤーを殺す
-            if (Player.AmOwner)
+            if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            {
+                Player.CustomDeath(CustomDeathType.Tuna, source: Player);
+            }
+            else if (Player.AmOwner)
             {
                 // 自分自身の場合は直接死亡処理
                 ((ExPlayerControl)Player).RpcCustomDeath(CustomDeathType.Tuna);

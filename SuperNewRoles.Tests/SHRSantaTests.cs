@@ -10,12 +10,13 @@ namespace SuperNewRoles.Tests;
 public class SHRSantaTests
 {
     [Fact]
-    public void SantaUsesPetAndEngineerCooldownWithoutVenting()
+    public void SantaUsesKillGiftControlsWithoutVenting()
     {
         Assert.True(SHRRoleTypes.HasImplementedSupport(RoleId.Santa));
-        Assert.Equal(RoleTypes.Engineer, SHRRoleTypes.GetInitialRole(RoleId.Santa));
-        Assert.True(SHRCrewActionAbility.UsesEngineer(RoleId.Santa));
-        Assert.True(SHRVentRecovery.UsesOwnerReplay(RoleId.Santa));
+        Assert.Equal(RoleTypes.Impostor, SHRRoleTypes.GetInitialRole(RoleId.Santa));
+        Assert.True(SHRCrewActionAbility.UsesGiftKill(RoleId.Santa));
+        Assert.False(SHRCrewActionAbility.UsesEngineer(RoleId.Santa));
+        Assert.False(SHRVentRecovery.UsesOwnerReplay(RoleId.Santa));
         Assert.True(SHRSamuraiRestrictions.RejectVent(RoleId.Santa, false, VentilationSystem.Operation.Enter));
     }
 

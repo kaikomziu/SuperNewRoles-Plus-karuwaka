@@ -2,6 +2,7 @@ using System;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Neutral;
 using TMPro;
 using UnityEngine;
@@ -23,6 +24,7 @@ public class PavlovsDogAbility : AbilityBase
     private bool _isRampage => ownerAbility?.Player == null || ownerAbility.Player.IsDead();
     private float _lastKillTime;
     private float _timer;
+    internal string SHRStatus => _isRampage ? " (" + Mathf.CeilToInt(Mathf.Max(0f, _timer)) + ")" : "";
     private CustomVentAbility _ventAbility;
     private CustomKillButtonAbility _killAbility;
     private ImpostorVisionAbility _visionAbility;
@@ -65,6 +67,19 @@ public class PavlovsDogAbility : AbilityBase
         exPlayer.AttachAbility(_killAbility, parentAbility);
         exPlayer.AttachAbility(_knowOtherAbility, parentAbility);
         _timer = _data.rampageSuicideTime;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            if (!Player.AmOwner)
+            {
+                SubscribeWithAbility(DieEvent.Instance, OnPlayerDead);
+                SubscribeWithAbility(MeetingCloseEvent.Instance, _ => OnMeetingEnd());
+                SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
+            }
+            SubscribeWithAbility(MurderEvent.Instance, data =>
+            {
+                if (data.killer == Player && data.resultFlags.HasFlag(MurderResultFlags.Succeeded)) _timer = _data.rampageSuicideTime;
+            });
+        }
 
         if (player.AmOwner)
         {
@@ -103,23 +118,25 @@ public class PavlovsDogAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (HudManager.Instance?.IsIntroDisplayed != false || Player.IsWaitingSpawn()
+            || AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver || SHRAntiBlackout.Active)) return;
         if (Player.IsDead())
         {
-            timerText.text = "";
+            if (timerText != null) timerText.text = "";
             return;
         }
         if (_isRampage && MeetingHud.Instance == null && ExileController.Instance == null)
         {
             _timer -= Time.fixedDeltaTime;
-            timerText.text = ModTranslation.GetString("PavlovsDogTimerText", _timer.ToString("F0"));
-            if (_timer <= 0f)
+            if (timerText != null) timerText.text = ModTranslation.GetString("PavlovsDogTimerText", _timer.ToString("F0"));
+            if (_timer <= 0f && (!ModeManager.IsMode(ModeId.SuperHostRoles) || AmongUsClient.Instance?.AmHost == true))
             {
                 ExPlayerControl exLocalPlayer = (ExPlayerControl)Player;
                 exLocalPlayer.RpcCustomDeath(CustomDeathType.Suicide);
             }
         }
         else
-            timerText.text = "";
+            if (timerText != null) timerText.text = "";
     }
 
     private void OnMeetingEnd()

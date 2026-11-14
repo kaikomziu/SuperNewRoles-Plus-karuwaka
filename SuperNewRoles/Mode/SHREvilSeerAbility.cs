@@ -17,7 +17,11 @@ namespace SuperNewRoles.Mode;
 
 public sealed class SHREvilSeerAbility : AbilityBase
 {
-    private sealed record Soul(Vector2 Position, Color Color, float? ExpiresAt);
+    private sealed record Soul(Vector2 Position, Color Color, float? ExpiresAt)
+    {
+        internal SHRBeaconDummy Marker;
+        internal float NextAttempt;
+    }
     private readonly List<Soul> souls = new();
     private bool initialized;
     private float readyAt;
@@ -41,6 +45,7 @@ public sealed class SHREvilSeerAbility : AbilityBase
         Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Pet, _ => Give(), CanUse), new AbilityParentAbility(this));
         SubscribeWithAbility(FixedUpdateEvent.Instance, Tick);
         SubscribeWithAbility(DieEvent.Instance, OnDeath);
+        SubscribeWithAbility(PreCalledMeetingEvent.Instance, _ => HideSoulMarkers());
         SubscribeWithAbility(WrapUpEvent.Instance, _ => Reset());
     }
 
@@ -66,6 +71,45 @@ public sealed class SHREvilSeerAbility : AbilityBase
             || AmongUsClient.Instance.GameState != InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver
             || Player?.Data == null || Player.Data.Disconnected || HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed) return;
         if (!initialized) { initialized = true; Reset(); }
+        if (Player.IsDead()) { ClearSouls(); return; }
+        UpdateSouls();
+    }
+
+    private void UpdateSouls()
+    {
+        for (int i = souls.Count - 1; i >= 0; i--)
+            if (!SoulVisible(Time.unscaledTime, souls[i].ExpiresAt))
+            {
+                souls[i].Marker?.Dispose();
+                souls.RemoveAt(i);
+            }
+        if (MeetingHud.Instance != null || ExileController.Instance != null || SHRAntiBlackout.Active)
+        {
+            HideSoulMarkers();
+            return;
+        }
+        foreach (var soul in souls)
+        {
+            if (soul.Marker?.IsDisposed == false || Time.unscaledTime < soul.NextAttempt) continue;
+            soul.NextAttempt = Time.unscaledTime + 1f;
+            soul.Marker = SHRBeaconDummy.Create(Player.Player, soul.Position,
+                ModHelpers.Cs(soul.Color, ModTranslation.GetString("SHR.Seer.Soul")));
+        }
+    }
+
+    private void HideSoulMarkers()
+    {
+        foreach (var soul in souls)
+        {
+            soul.Marker?.Dispose();
+            soul.Marker = null;
+        }
+    }
+
+    private void ClearSouls()
+    {
+        HideSoulMarkers();
+        souls.Clear();
     }
 
     private void OnDeath(DieEventData data)
@@ -74,8 +118,11 @@ public sealed class SHREvilSeerAbility : AbilityBase
         var seer = Player.GetAbility<SeerAbility>();
         if (seer == null) return;
         if (seer.Data.Mode is SeerMode.Both or SeerMode.SoulOnly)
+        {
             souls.Add(new Soul(data.player.transform.position, Palette.PlayerColors[seer.SoulColorId(data.player)],
                 seer.Data.LimitSoulDuration ? Time.unscaledTime + seer.Data.SoulDuration : null));
+            UpdateSouls();
+        }
         if (seer.Data.Mode is SeerMode.Both or SeerMode.FlashOnly)
         {
             SHRCrewRoleAbility.Flash(Player.Player, 1f);
@@ -90,9 +137,7 @@ public sealed class SHREvilSeerAbility : AbilityBase
         get
         {
             if (!Player.IsAlive() || MeetingHud.Instance != null) return "";
-            souls.RemoveAll(soul => !SoulVisible(Time.unscaledTime, soul.ExpiresAt));
             string text = Time.unscaledTime < flashUntil ? flashText : "";
-            foreach (var soul in souls) text += ColoredArrow(soul.Color, "◆" + Direction(soul.Position));
             var arrows = Player.GetAbility<DeadBodyArrowsAbility>();
             if (arrows?.ShowArrows == true)
                 foreach (var body in UnityEngine.Object.FindObjectsOfType<DeadBody>().Where(DeadBodyArrowsAbility.IsTrackableDeadBody)
@@ -106,5 +151,5 @@ public sealed class SHREvilSeerAbility : AbilityBase
 
     private string Direction(Vector2 target) => SHRBatchRoleAbility.DirectionArrow(target.x - Player.transform.position.x, target.y - Player.transform.position.y);
     private static string ColoredArrow(Color color, string glyph) => "<#" + ColorUtility.ToHtmlStringRGB(color) + ">" + glyph + "</color>";
-    public override void DetachToAlls() => souls.Clear();
+    public override void DetachToAlls() => ClearSouls();
 }

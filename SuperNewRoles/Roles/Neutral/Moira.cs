@@ -5,6 +5,7 @@ using AmongUs.GameOptions;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.Events;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using UnityEngine;
@@ -47,6 +48,9 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     private bool usedThisMeeting;
     private bool lastMeetingDead;
     private List<(byte, byte)> swapData;
+    private readonly HashSet<int> appliedSHRSwaps = new();
+    internal bool CanUseSHR => Player.IsAlive() && HasCount && !usedThisMeeting && MeetingHud.Instance != null
+        && MeetingHud.Instance.state is MeetingHud.MeetingStates.Discussion or MeetingHud.MeetingStates.NotVoted or MeetingHud.MeetingStates.Voted;
 
     public MoiraMeetingAbility(int maxUses)
     {
@@ -70,8 +74,11 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     {
         base.AttachToLocalPlayer();
         lastMeetingDead = ExPlayerControl.LocalPlayer.IsDead();
-        SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
-        SubscribeWithAbility(MeetingHudCalculateVotesOnPlayerOnlyHostEvent.Instance, OnCalculateVotes);
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+            SubscribeWithAbility(MeetingHudCalculateVotesOnPlayerOnlyHostEvent.Instance, OnCalculateVotes);
+        }
     }
 
     public override void AttachToAlls()
@@ -81,6 +88,13 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
         SubscribeWithAbility(NameTextUpdateEvent.Instance, OnNameTextUpdate);
         SubscribeWithAbility(MeetingStartEvent.Instance, OnMeetingStartAll);
         SubscribeWithAbility(DisconnectEvent.Instance, OnDisconnect);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        {
+            lastMeetingDead = Player.IsDead();
+            SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+            SubscribeWithAbility(MeetingHudCalculateVotesOnPlayerOnlyHostEvent.Instance, OnCalculateVotes);
+            if (!Player.AmOwner) SubscribeWithAbility(MeetingCloseEvent.Instance, _ => OnMeetingClose());
+        }
     }
 
     private void OnNameTextUpdate(NameTextUpdateEventData data)
@@ -96,7 +110,7 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
 
     private void OnWrapUp(WrapUpEventData data)
     {
-        bool isDead = ExPlayerControl.LocalPlayer.IsDead() || data.exiled?.PlayerId == ExPlayerControl.LocalPlayer.PlayerId;
+        bool isDead = Player.IsDead() || data.exiled?.PlayerId == Player.PlayerId;
         if (!lastMeetingDead && isDead)
         {
             // 死んだでリセットする時
@@ -132,7 +146,14 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
         if (firstTarget?.PlayerId == disconnectedPlayerId)
             ClearSelection();
 
-        swapData.RemoveAll(pair => pair.Item1 == disconnectedPlayerId || pair.Item2 == disconnectedPlayerId);
+        for (int i = swapData.Count - 1; i >= 0; i--)
+            if (swapData[i].Item1 == disconnectedPlayerId || swapData[i].Item2 == disconnectedPlayerId)
+            {
+                swapData.RemoveAt(i);
+                var remaining = SHRMoiraVotes.RemapAppliedAfterRemoval(appliedSHRSwaps, i);
+                appliedSHRSwaps.Clear();
+                appliedSHRSwaps.UnionWith(remaining);
+            }
     }
 
     public override void OnMeetingUpdate()
@@ -152,7 +173,13 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
 
     public override void OnMeetingClose()
     {
-        if (!lastMeetingDead && ExPlayerControl.LocalPlayer.IsDead())
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost != true)
+        {
+            ClearSelection();
+            DestroyLimitText();
+            return;
+        }
+        if (!lastMeetingDead && Player.IsDead())
         {
         }
         else if (usedThisMeeting)
@@ -168,6 +195,7 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     {
         for (int i = swapData.Count - 1; i >= 0; i--)
         {
+            if (ModeManager.IsMode(ModeId.SuperHostRoles) && !appliedSHRSwaps.Contains(i)) continue;
             var data = swapData[i];
             var player1 = ExPlayerControl.ById(data.Item1);
             var player2 = ExPlayerControl.ById(data.Item2);
@@ -184,8 +212,11 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
 
             RoleManager.Instance.SetRole(player1.Player, player1TargetRole);
             RoleManager.Instance.SetRole(player2.Player, player2TargetRole);
+            SHRRoleAssignment.RefreshChangedRole(player1);
+            SHRRoleAssignment.RefreshChangedRole(player2);
         }
         swapData.Clear();
+        appliedSHRSwaps.Clear();
         NameText.UpdateAllNameInfo();
     }
 
@@ -193,6 +224,7 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     public void RpcSwapMoira()
     {
         if (swapData.Count == 0) return;
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && appliedSHRSwaps.Contains(swapData.Count - 1)) return;
 
         var data = swapData.Last();
 
@@ -203,6 +235,7 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
             swapData.RemoveAt(swapData.Count - 1);
             return;
         }
+        if (ModeManager.IsMode(ModeId.SuperHostRoles)) appliedSHRSwaps.Add(swapData.Count - 1);
 
         player1.ReverseRole(player2);
         player1.ReverseTask(player2);
@@ -215,6 +248,8 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
 
         RoleManager.Instance.SetRole(player1.Player, player1TargetRole);
         RoleManager.Instance.SetRole(player2.Player, player2TargetRole);
+        SHRRoleAssignment.RefreshChangedRole(player1);
+        SHRRoleAssignment.RefreshChangedRole(player2);
         NameText.UpdateAllNameInfo();
     }
 
@@ -299,6 +334,15 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     {
         usedThisMeeting = true;
         swapData.Add((firstTarget.PlayerId, exPlayer.PlayerId));
+    }
+
+    internal bool TryUseSHR(ExPlayerControl first, ExPlayerControl second)
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !CanUseSHR
+            || first?.Data == null || first.Data.Disconnected || second?.IsAlive() != true || first == second || first == Player || second == Player) return false;
+        this.UseAbilityCount();
+        RpcUsedMoira(first, second);
+        return true;
     }
 
     private void RefreshLimitText()

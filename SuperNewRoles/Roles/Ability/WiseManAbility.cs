@@ -7,6 +7,7 @@ using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules.Events;
 using Il2CppSystem.Collections.Generic;
+using SuperNewRoles.Mode;
 
 namespace SuperNewRoles.Roles.Ability;
 
@@ -15,6 +16,7 @@ public class WiseManAbility : CustomButtonBase, IButtonEffect
     private readonly float _coolDown;
     private readonly float _duration;
     private readonly bool _enableWalk;
+    private readonly SHRWiseManStep shrStep = new();
 
     public override Sprite Sprite => AssetManager.GetAsset<Sprite>("WiseManButton.png");
     public override string buttonText => ModTranslation.GetString("WiseManButtonText");
@@ -52,6 +54,7 @@ public class WiseManAbility : CustomButtonBase, IButtonEffect
     }
     public override void DetachToAlls()
     {
+        shrStep.Update(Player, position, false, _enableWalk);
         base.DetachToAlls();
         Active = false;
     }
@@ -63,6 +66,7 @@ public class WiseManAbility : CustomButtonBase, IButtonEffect
         if (data.player.AmOwner)
             data.player.moveable = true;
         Active = false;
+        shrStep.Update(Player, position, false, _enableWalk);
         if (Player.AmOwner) Camera.main.GetComponent<FollowerCamera>().Locked = false;
     }
 
@@ -120,12 +124,14 @@ public class WiseManAbility : CustomButtonBase, IButtonEffect
         Active = isActive;
         this.position = position;
         Guarded = false;
+        if (!isActive) shrStep.Update(Player, position, false, _enableWalk);
     }
 
     private void PhysicsUpdate(PlayerPhysicsFixedUpdateEventData data)
     {
-        if (!Active) return;
         if (data.Instance.myPlayer != Player) return;
+        shrStep.Update(Player, position, Active, _enableWalk);
+        if (!Active) return;
         if (Player.IsDead()) return;
         if (_enableWalk)
         {

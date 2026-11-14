@@ -70,6 +70,10 @@ public class SHRRoleDescriptionTests
             Assert.Contains("ペット", ModTranslation.GetString("NiceButtoner.Description.SHR"));
             Assert.Contains("/bt", ModTranslation.GetString("NiceGuesser.Description.SHR"));
             Assert.Contains("ファントム", ModTranslation.GetString("SelfBomber.Description.SHR"));
+            Assert.Contains("ペットを撫でる", ModTranslation.GetString("Worshiper.Description.SHR"));
+            Assert.Contains("キルボタン", ModTranslation.GetString("BlackSanta.Description.SHR"));
+            Assert.Contains("キルボタン", ModTranslation.GetString("Santa.Description.SHR"));
+            Assert.DoesNotContain("ペットを押す", ModTranslation.GetString("BlackSanta.Description.SHR"));
             Assert.Contains("勝利にカウントされません", ModTranslation.GetString("Sheriff.Description.SHR"));
             Assert.Contains("ライン精査など、白黒つけたいとき", ModTranslation.GetString("Sheriff.Description.SHR"));
             Assert.Contains(ModTranslation.GetString("Jackal.Description"), ModTranslation.GetString("Jackal.Description.SHR"));

@@ -30,6 +30,6 @@ public class SHREvilSeerTests
     [InlineData(29.9f, 30f, true)]
     [InlineData(30f, 30f, false)]
     [InlineData(31f, 30f, false)]
-    public void SoulDirectionsRespectTheDurationLimit(float now, float? expiresAt, bool expected)
+    public void SoulMarkersRespectTheDurationLimit(float now, float? expiresAt, bool expected)
         => Assert.Equal(expected, SHREvilSeerAbility.SoulVisible(now, expiresAt));
 }

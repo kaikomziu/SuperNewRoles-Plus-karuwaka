@@ -4,6 +4,7 @@ using System.Linq;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using SuperNewRoles.Roles.Ability.CustomButton;
 using SuperNewRoles.Roles.Neutral;
 using UnityEngine;
@@ -14,6 +15,7 @@ public class PartTimerAbility : TargetCustomButtonBase
 {
     public PartTimerData _data { get; private set; }
     private int _deathTurn;
+    internal int DeathTurnsRemaining => _deathTurn;
     public ExPlayerControl _employer { get; private set; }
     public ExPlayerControl Employer { get { return _employer != null && _employer != Player ? _employer : null; } set { _employer = value; } }
     private bool _isEmployed => Employer != null;
@@ -35,7 +37,7 @@ public class PartTimerAbility : TargetCustomButtonBase
     public override void AttachToLocalPlayer()
     {
         base.AttachToLocalPlayer();
-        SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
+        if (!ModeManager.IsMode(ModeId.SuperHostRoles)) SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
         SubscribeWithAbility(NameTextUpdateVisiableEvent.Instance, OnNameTextUpdateVisiable);
     }
 
@@ -43,6 +45,8 @@ public class PartTimerAbility : TargetCustomButtonBase
     {
         base.AttachToAlls();
         SubscribeWithAbility(NameTextUpdateEvent.Instance, OnNameTextUpdate);
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+            SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
     }
 
     private void OnNameTextUpdateVisiable(NameTextUpdateVisiableEventData data)
@@ -77,6 +81,15 @@ public class PartTimerAbility : TargetCustomButtonBase
         ResetTimer();
     }
 
+    internal bool TryEmploySHR()
+    {
+        if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !Player.IsAlive() || _isEmployed) return false;
+        ExPlayerControl target = SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player, isTargetable: IsTargetable);
+        if (target == null) return false;
+        RpcEmploy(target);
+        return Employer == target;
+    }
+
     public override bool CheckIsAvailable()
     {
         if (!TargetIsExist) return false;
@@ -92,30 +105,52 @@ public class PartTimerAbility : TargetCustomButtonBase
 
     private void OnWrapUp(WrapUpEventData data)
     {
-        if (Player != ExPlayerControl.LocalPlayer) return;
+        bool shr = ModeManager.IsMode(ModeId.SuperHostRoles);
+        if (!RunsMeetingLogic(shr, AmongUsClient.Instance?.AmHost == true, Player.AmOwner)) return;
         if (!Player.IsAlive()) return;
 
+        bool employerDied = Employer != null && Employer.IsDead();
+        _deathTurn = AdvanceDeathTurns(_deathTurn, _data.deathTurn, _isEmployed, employerDied);
+
         // 雇用主の生死チェック（会議終了後のみ）
-        if (Employer != null && Employer.IsDead())
+        if (employerDied)
         {
             Employer = null;
-            _deathTurn = _data.deathTurn + 1; // DeathTurnをリセット
         }
+
+        if (shr) RpcSyncEmploymentState(this, Employer?.PlayerId ?? byte.MaxValue, _deathTurn);
 
         // 無職状態の場合、DeathTurnを減らす
         if (!_isEmployed)
         {
-            _deathTurn--;
             if (_deathTurn <= 0)
             {
                 // 自殺する
-                ExPlayerControl.LocalPlayer.RpcCustomDeath(CustomDeathType.SuicideSecrets);
+                if (ModeManager.IsMode(ModeId.SuperHostRoles)) Player.CustomDeath(CustomDeathType.SuicideSecrets, source: Player);
+                else Player.RpcCustomDeath(CustomDeathType.SuicideSecrets);
                 return;
             }
         }
 
         // NameTextを更新
         NameText.UpdateNameInfo(Player);
+    }
+
+    internal static bool RunsMeetingLogic(bool shr, bool host, bool owner) => shr ? host : owner;
+
+    internal static int AdvanceDeathTurns(int remaining, int configured, bool employed, bool employerDied)
+        => !employed ? remaining - 1 : employerDied ? configured : remaining;
+
+    [CustomRPC]
+    public static void RpcSyncEmploymentState(PartTimerAbility source, byte employerId, int deathTurns)
+    {
+        var previous = source.Employer;
+        source.Employer = employerId == byte.MaxValue ? null : ExPlayerControl.ById(employerId);
+        source._deathTurn = deathTurns;
+        NameText.UpdateNameInfo(source.Player);
+        if (previous != null) NameText.UpdateNameInfo(previous);
+        if (source.Employer != null && source.Employer != previous) NameText.UpdateNameInfo(source.Employer);
+        SHRRoleNameDisplay.Refresh();
     }
 
     private void OnNameTextUpdate(NameTextUpdateEventData data)

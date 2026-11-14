@@ -50,8 +50,8 @@ class Cupid : RoleBase<Cupid>
 public class CupidAbility : AbilityBase
 {
     public float CoolTime { get; }
-    public byte Lovers1 { get; private set; }
-    public byte Lovers2 { get; private set; }
+    public byte Lovers1 { get; private set; } = byte.MaxValue;
+    public byte Lovers2 { get; private set; } = byte.MaxValue;
 
     private CreateLoversAbility createLoversAbility;
 

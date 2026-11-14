@@ -40,6 +40,9 @@ public static class SetTargetPatch
                 target.GetAbility<MadKillerAbility>()?.IsAwakened == true, SideKiller.CannotSeeMadKillerBeforePromotion);
     public static ExPlayerControl SetImpostorTarget()
     {
+        if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles)
+            && ExPlayerControl.LocalPlayer?.GetAbility<RocketAbility>()?.GrabAbility is { } rocket)
+            return rocket.FindSHRTarget();
         if (ExPlayerControl.LocalPlayer != null &&
             ExPlayerControl.LocalPlayer.TryGetAbility<RemoteControllerAbility>(out var remote) &&
             remote.UnderOperation &&
