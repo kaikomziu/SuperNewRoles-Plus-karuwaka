@@ -76,6 +76,9 @@ class Tuna : RoleBase<Tuna>
 
         private void OnUpdate()
         {
+            bool shr = Mode.ModeManager.IsMode(ModeId.SuperHostRoles);
+            if (shr && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started
+                || AmongUsClient.Instance.IsGameOver || Mode.SHRAntiBlackout.Active || ExileController.Instance != null)) return;
             // 死亡している場合は何もしない
             if (Player.Data.IsDead)
                 return;
@@ -109,6 +112,7 @@ class Tuna : RoleBase<Tuna>
 
             // 位置が変わっているかチェック
             bool isCurrentlyMoving = Vector2.Distance(_lastPosition, currentPosition) > 0.0001f;
+            if (shr) isMoveStarted = true;
 
             // isMoveStartedが無効かつ動いた場合は有効にする
             if (!isMoveStarted && isCurrentlyMoving)

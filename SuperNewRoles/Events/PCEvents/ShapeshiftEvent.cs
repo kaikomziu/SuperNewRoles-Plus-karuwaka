@@ -33,6 +33,11 @@ public static class TryShapeshiftPatch
 {
     public static bool Prefix(PlayerControl __instance, PlayerControl target, bool shouldAnimate)
     {
+        if (Mode.ModeManager.IsMode(ModeId.SuperHostRoles) && ((ExPlayerControl)__instance)?.Role == Roles.RoleId.RemoteSheriff)
+        {
+            Roles.Crewmate.RemoteSheriffAbility.RpcRequestShot(__instance, target);
+            return false;
+        }
         if (Mode.SHRCamouflagerController.BlocksShape(__instance, target)) return false;
         if (Roles.Ability.CamouflagerAbility.SHRActive && !Mode.SHRCamouflagerController.Applying
             && AmongUsClient.Instance?.AmHost == false)

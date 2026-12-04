@@ -46,10 +46,12 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     private Color? defaultButtonColor;
     private TMPro.TextMeshPro limitText;
     private bool usedThisMeeting;
+    private bool announcedThisMeeting;
     private bool lastMeetingDead;
     private List<(byte, byte)> swapData;
     private readonly HashSet<int> appliedSHRSwaps = new();
-    internal bool CanUseSHR => Player.IsAlive() && HasCount && !usedThisMeeting && MeetingHud.Instance != null
+    internal bool CanBeginSHR => Player.IsAlive() && HasCount && !usedThisMeeting;
+    internal bool CanUseSHR => CanBeginSHR && MeetingHud.Instance != null
         && MeetingHud.Instance.state is MeetingHud.MeetingStates.Discussion or MeetingHud.MeetingStates.NotVoted or MeetingHud.MeetingStates.Voted;
 
     public MoiraMeetingAbility(int maxUses)
@@ -135,6 +137,7 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
     private void OnMeetingStartAll(MeetingStartEventData data)
     {
         usedThisMeeting = false;
+        announcedThisMeeting = false;
         ClearSelection();
     }
 
@@ -214,6 +217,8 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
             RoleManager.Instance.SetRole(player2.Player, player2TargetRole);
             SHRRoleAssignment.RefreshChangedRole(player1);
             SHRRoleAssignment.RefreshChangedRole(player2);
+            SHRRoleTypeUpdater.RequestUpdate(player1);
+            SHRRoleTypeUpdater.RequestUpdate(player2);
         }
         swapData.Clear();
         appliedSHRSwaps.Clear();
@@ -250,6 +255,8 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
         RoleManager.Instance.SetRole(player2.Player, player2TargetRole);
         SHRRoleAssignment.RefreshChangedRole(player1);
         SHRRoleAssignment.RefreshChangedRole(player2);
+        SHRRoleTypeUpdater.RequestUpdate(player1);
+        SHRRoleTypeUpdater.RequestUpdate(player2);
         NameText.UpdateAllNameInfo();
     }
 
@@ -280,6 +287,11 @@ public class MoiraMeetingAbility : CustomMeetingButtonBase, IAbilityCount
         if (MeetingHud.Instance == null) return;
 
         var last = swapData[^1];
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true && !announcedThisMeeting)
+        {
+            announcedThisMeeting = true;
+            SHRMoiraVotes.AnnounceSwap(ExPlayerControl.ById(last.Item1), ExPlayerControl.ById(last.Item2));
+        }
         PlayerVoteArea swapped1 = null;
         PlayerVoteArea swapped2 = null;
         foreach (PlayerVoteArea playerVoteArea in MeetingHud.Instance.playerStates)

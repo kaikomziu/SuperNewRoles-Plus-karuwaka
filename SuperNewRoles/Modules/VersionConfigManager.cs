@@ -5,7 +5,7 @@ using SuperNewRoles.Patches; // For JsonParser
 namespace SuperNewRoles.Modules;
 public class VersionConfigData
 {
-    public string updateType { get; set; } = "all";
+    public string updateType { get; set; } = "disable";
     public string version { get; set; } = null;
     public string channel { get; set; } = "all";
 }
@@ -33,8 +33,8 @@ public static class VersionConfigManager
         var parser = JsonParser.Parse(json) as Dictionary<string, object>;
         _configData = new VersionConfigData
         {
-            updateType = parser.TryGetValue("updateType", out var type) ? type as string : "all",
-            version = parser.TryGetValue("version", out var ver) ? ver as string : "",
+            updateType = AutoUpdater.Enabled && parser.TryGetValue("updateType", out var type) ? type as string : "disable",
+            version = AutoUpdater.Enabled && parser.TryGetValue("version", out var ver) ? ver as string : null,
             channel = parser.TryGetValue("channel", out var ch) ? (ch as string) : "all"
         };
         return _configData;
@@ -61,7 +61,8 @@ public static class VersionConfigManager
 
     public static void SetVersionType(string updateType)
     {
-        LoadConfig().updateType = updateType;
+        LoadConfig().updateType = AutoUpdater.Enabled ? updateType : "disable";
+        if (!AutoUpdater.Enabled) _configData.version = null;
         SaveConfig();
     }
 
@@ -72,7 +73,7 @@ public static class VersionConfigManager
 
     public static void SaveVersion(string version)
     {
-        LoadConfig().version = version;
+        LoadConfig().version = AutoUpdater.Enabled ? version : null;
         SaveConfig();
     }
 

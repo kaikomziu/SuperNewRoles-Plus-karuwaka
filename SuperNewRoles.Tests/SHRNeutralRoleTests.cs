@@ -52,11 +52,11 @@ public class SHRNeutralRoleTests
     [InlineData(RoleId.God, true, RoleTypes.Crewmate)]
     [InlineData(RoleId.Opportunist, true, RoleTypes.Crewmate)]
     [InlineData(RoleId.Amnesiac, false, RoleTypes.Crewmate)]
-    [InlineData(RoleId.FalseCharges, false, RoleTypes.Phantom)]
-    [InlineData(RoleId.PartTimer, false, RoleTypes.Phantom)]
+    [InlineData(RoleId.FalseCharges, false, RoleTypes.Impostor)]
+    [InlineData(RoleId.PartTimer, false, RoleTypes.Impostor)]
     [InlineData(RoleId.Sauner, false, RoleTypes.Crewmate)]
-    [InlineData(RoleId.Cupid, false, RoleTypes.Phantom)]
-    [InlineData(RoleId.Truelover, false, RoleTypes.Phantom)]
+    [InlineData(RoleId.Cupid, false, RoleTypes.Shapeshifter)]
+    [InlineData(RoleId.Truelover, false, RoleTypes.Shapeshifter)]
     [InlineData(RoleId.Arsonist, true, RoleTypes.Phantom)]
     [InlineData(RoleId.Hitman, true, RoleTypes.Impostor)]
     [InlineData(RoleId.LoversBreaker, false, RoleTypes.Impostor)]
@@ -65,14 +65,14 @@ public class SHRNeutralRoleTests
     [InlineData(RoleId.Sidekick, false, RoleTypes.Crewmate)]
     [InlineData(RoleId.JackalFriends, true, RoleTypes.Engineer)]
     [InlineData(RoleId.JackalFriends, false, RoleTypes.Crewmate)]
-    [InlineData(RoleId.PavlovsOwner, false, RoleTypes.Phantom)]
+    [InlineData(RoleId.PavlovsOwner, false, RoleTypes.Impostor)]
     [InlineData(RoleId.PavlovsDog, true, RoleTypes.Impostor)]
     [InlineData(RoleId.BlackHatHacker, false, RoleTypes.Phantom)]
     [InlineData(RoleId.Moira, false, RoleTypes.Crewmate)]
     [InlineData(RoleId.SchrodingersCat, false, RoleTypes.Crewmate)]
-    [InlineData(RoleId.OrientalShaman, true, RoleTypes.Engineer)]
-    [InlineData(RoleId.OrientalShaman, false, RoleTypes.Crewmate)]
-    [InlineData(RoleId.ShermansServant, false, RoleTypes.Engineer)]
+    [InlineData(RoleId.OrientalShaman, true, RoleTypes.Impostor)]
+    [InlineData(RoleId.OrientalShaman, false, RoleTypes.Impostor)]
+    [InlineData(RoleId.ShermansServant, false, RoleTypes.Phantom)]
     [InlineData(RoleId.TheFirstLittlePig, true, RoleTypes.Crewmate)]
     [InlineData(RoleId.TheSecondLittlePig, true, RoleTypes.Crewmate)]
     [InlineData(RoleId.TheThirdLittlePig, true, RoleTypes.Crewmate)]
@@ -87,18 +87,18 @@ public class SHRNeutralRoleTests
         => Assert.Equal(expected, SHRNeutralRoleAbility.NativeRole(role, vent));
 
     [Theory]
-    [InlineData(RoleId.PartTimer)]
-    [InlineData(RoleId.FalseCharges)]
-    [InlineData(RoleId.Cupid)]
-    [InlineData(RoleId.Truelover)]
-    [InlineData(RoleId.Arsonist)]
-    [InlineData(RoleId.BlackHatHacker)]
-    [InlineData(RoleId.WaveCannonJackal)]
-    public void NeutralPhantomViewsHideRealImpostorsAndTheControlDisguise(RoleId role)
+    [InlineData(RoleId.PartTimer, RoleTypes.Impostor)]
+    [InlineData(RoleId.FalseCharges, RoleTypes.Impostor)]
+    [InlineData(RoleId.Cupid, RoleTypes.Shapeshifter)]
+    [InlineData(RoleId.Truelover, RoleTypes.Shapeshifter)]
+    [InlineData(RoleId.Arsonist, RoleTypes.Phantom)]
+    [InlineData(RoleId.BlackHatHacker, RoleTypes.Phantom)]
+    [InlineData(RoleId.WaveCannonJackal, RoleTypes.Phantom)]
+    public void NeutralControlViewsHideRealImpostorsAndTheControlDisguise(RoleId role, RoleTypes self)
     {
         Assert.Equal(RoleTypes.Scientist, SHRRoleAssignment.GetViewRole(RoleId.Impostor, RoleTypes.Impostor, false, true, role, true, true));
         Assert.Equal(RoleTypes.Scientist, SHRRoleAssignment.GetViewRole(role, RoleTypes.Crewmate, false, true, RoleId.Crewmate, true, false));
-        Assert.Equal(RoleTypes.Phantom, SHRRoleAssignment.GetViewRole(role, RoleTypes.Crewmate, true, true, role, true, false));
+        Assert.Equal(self, SHRRoleAssignment.GetViewRole(role, RoleTypes.Crewmate, true, true, role, true, false));
     }
 
     [Theory]

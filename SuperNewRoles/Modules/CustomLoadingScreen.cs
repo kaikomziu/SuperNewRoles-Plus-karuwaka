@@ -223,7 +223,14 @@ public static class CustomLoadingScreen
             // オフライン等ではコルーチンが開始直後に完了するため、開始前にリセットする。
             CustomCosmeticsLoader.runned = false;
             ModManager.Instance.StartCoroutine(CustomCosmeticsLoader.LoadCosmeticsTaskAsync((c) => ModManager.Instance.StartCoroutine(c.WrapToIl2Cpp())).WrapToIl2Cpp());
-            PatcherUpdater.Initialize();
+            try
+            {
+                if (!AutoUpdater.Enabled) VersionConfigManager.SetVersionType("disable");
+            }
+            catch (Exception error)
+            {
+                Logger.Error($"Failed to disable upstream updates: {error}");
+            }
 
             int cosmeticsWaitMilliseconds = StartupLoadFallbackTimeoutMilliseconds;
             Task.Run(() =>

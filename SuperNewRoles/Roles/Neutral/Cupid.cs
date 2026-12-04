@@ -77,7 +77,7 @@ public class CupidAbility : AbilityBase
     {
         base.AttachToAlls();
 
-        createLoversAbility = new CreateLoversAbility(
+        createLoversAbility ??= new CreateLoversAbility(
             CoolTime,
             ModTranslation.GetString("CupidLoveArrow"),
             AssetManager.GetAsset<Sprite>("CupidButton.png"),

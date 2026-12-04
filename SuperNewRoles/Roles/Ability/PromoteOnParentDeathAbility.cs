@@ -36,7 +36,7 @@ public class PromoteOnParentDeathAbility : AbilityBase
     }
     private void OnFixedUpdate()
     {
-        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (SHRAntiBlackout.Active || HudManager.Instance?.IsIntroDisplayed != false
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (SHRAntiBlackout.Active || !SHRGameLifecycle.IsReady
             || AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver)) return;
         if (_hasPromoted) return;
         if (IsOwnerStillOriginalRole()) return;

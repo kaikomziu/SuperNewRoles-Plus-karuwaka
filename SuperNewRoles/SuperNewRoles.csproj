@@ -10,7 +10,6 @@
         <langVersion>preview</langVersion>
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
         <DebugType>portable</DebugType>
-        <AmongUs>C:\Program Files (x86)\Steam\steamapps\common\Among Us</AmongUs>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -32,12 +31,7 @@
         <RestoreSources>https://nuget.bepinex.dev/v3/index.json;https://api.nuget.org/v3/index.json</RestoreSources>
     </PropertyGroup>
 
-    <ItemGroup Condition="'$(Configuration)' != 'Release'">
-        <LibReference Include="$(AmongUs)/BepInEx/core/*.dll" />
-        <LibReference Include="$(AmongUs)/BepInEx/interop/*.dll" />
-        <Reference Include="@(LibReference)" />
-    </ItemGroup>
-    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
         <LibReference Include="$(Build)/core/*.dll" />
         <LibReference Include="$(Build)/interop/*.dll" />
         <Reference Include="@(LibReference)" />

@@ -128,7 +128,8 @@ public static class NameText
         string TaskText = "";
         try
         {
-            if (player.IsTaskTriggerRole() && player.IsCountTask())
+            if (SuperNewRoles.Mode.SHRTaskPolicy.ShowsProgress(SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles),
+                player.Role, player.IsTaskTriggerRole(), player.IsCountTask()))
             {
                 var (complete, all) = player.GetAllTaskForShowProgress();
                 // MadJesterの場合は3つの数値を表示 (現在のタスク数/狂信発動タスク数/勝利タスク数)

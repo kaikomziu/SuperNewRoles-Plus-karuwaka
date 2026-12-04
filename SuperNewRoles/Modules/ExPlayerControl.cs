@@ -289,6 +289,12 @@ public class ExPlayerControl
         {
             AssignCustomTasks();
         }
+        if (oldRole != RoleId.None && !SuperNewRoles.Mode.SHRRoleAssignment.Capturing)
+        {
+            SuperNewRoles.Mode.SHRRoleTypeUpdater.RequestUpdate(this);
+            SuperNewRoles.Mode.SHRDatahackerInformation.RoleChanged(PlayerId);
+        }
+        SuperNewRoles.Mode.SHRRoleNameDisplay.Refresh();
     }
 
     internal static void AddRoleHistory(List<RoleId> roleHistory, RoleId oldRole, RoleId roleId)
@@ -516,6 +522,11 @@ public class ExPlayerControl
         // 親だけ付け直す。子は親の AttachToAlls などで再生成する。
         ReattachRoleParentsForSwap(myParents, target);
         ReattachRoleParentsForSwap(targetParents, this);
+        if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            SuperNewRoles.Mode.SHRTestRoleAbility.AttachIfSupported(this);
+            SuperNewRoles.Mode.SHRTestRoleAbility.AttachIfSupported(target);
+        }
         NameText.UpdateAllNameInfo();
     }
 

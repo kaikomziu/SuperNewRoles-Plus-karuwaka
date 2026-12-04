@@ -468,6 +468,7 @@ public class SchrodingersCatAbility : AbilityBase
     public static void RpcSetSHRTeam(SchrodingersCatAbility ability, SchrodingersCatTeam team)
     {
         if (ability == null || ability.shrTeamApplied && ability.CurrentTeam == team) return;
+        SHRSpawnPositionGuard.Capture(ability.Player, "cat team change");
         ability.CurrentTeam = team;
         ability.shrTeamApplied = true;
         ability.Dominate(team);

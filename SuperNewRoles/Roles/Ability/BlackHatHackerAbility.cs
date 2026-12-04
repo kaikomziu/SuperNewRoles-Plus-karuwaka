@@ -137,13 +137,14 @@ public class BlackHatHackerAbility : AbilityBase
         if (ModeManager.IsMode(ModeId.SuperHostRoles))
         {
             if (AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started
-                || AmongUsClient.Instance.IsGameOver || HudManager.Instance?.IsIntroDisplayed != false || SHRAntiBlackout.Active || Player.IsWaitingSpawn()) return;
+                || AmongUsClient.Instance.IsGameOver || !SHRGameLifecycle.IsReady || SHRAntiBlackout.Active || Player.IsWaitingSpawn()) return;
             if (!shrInitialized)
             {
                 shrInitialized = true;
                 shrHackReady = Time.unscaledTime + SHRKillRequests.InitialCooldown(Data.HackCooldown, GameSettingOptions.InitialCooldown);
                 RpcSyncHackState(this, HackButton.Count, SHRHackRemaining);
-                SHRPlayerOptions.Send(Player.Player, abilityCooldown: SHRHackRemaining, resetAbility: Player.IsAlive());
+                SHRKillRequests.SetRemainingCooldown(Player.Player, SHRHackRemaining);
+                SHRPlayerOptions.Send(Player.Player, resetAbility: Player.IsAlive());
             }
         }
 
@@ -232,7 +233,8 @@ public class BlackHatHackerAbility : AbilityBase
         {
             shrHackReady = Time.unscaledTime + Data.HackCooldown;
             RpcSyncHackState(this, HackButton.Count, SHRHackRemaining);
-            SHRPlayerOptions.Send(Player.Player, abilityCooldown: SHRHackRemaining, resetAbility: Player.IsAlive());
+            SHRKillRequests.SetRemainingCooldown(Player.Player, SHRHackRemaining);
+            SHRPlayerOptions.Send(Player.Player, resetAbility: Player.IsAlive());
         }
     }
 

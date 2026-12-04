@@ -68,10 +68,10 @@ public class FalseChargesAbility : TargetCustomButtonBase
             SubscribeWithAbility(WrapUpEvent.Instance, OnWrapUp);
     }
 
-    internal bool TryUseSHR()
+    internal bool TryUseSHR(ExPlayerControl target = null)
     {
         if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !Player.IsAlive()) return false;
-        ExPlayerControl target = SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player);
+        target ??= SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player);
         if (target == null) return false;
         SetFalseChargeRPC(this, target);
         return _target == target.Player;

@@ -88,7 +88,7 @@ public class ShermansServantAbility : AbilityBase
     private void OnFixedUpdate()
     {
         if (ModeManager.IsMode(ModeId.SuperHostRoles) && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started
-            || AmongUsClient.Instance.IsGameOver || HudManager.Instance?.IsIntroDisplayed != false || SHRAntiBlackout.Active)) return;
+            || AmongUsClient.Instance.IsGameOver || !SHRGameLifecycle.IsReady || SHRAntiBlackout.Active)) return;
         // OrientalShamanが死んだ場合、ShermansServantも死ぬ
         if (Player.IsDead()) return;
         if (_orientalShamanAbility != null && _orientalShamanAbility.Player != null && _orientalShamanAbility.Player.IsAlive()) return;

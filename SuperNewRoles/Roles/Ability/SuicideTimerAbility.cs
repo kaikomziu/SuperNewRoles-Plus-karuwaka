@@ -119,7 +119,7 @@ public class SuicideTimerAbility : AbilityBase
     {
         if (MeetingHud.Instance != null || ExileController.Instance != null || !firstKilled
             || (IsSHR && (AmongUsClient.Instance == null || AmongUsClient.Instance.IsGameOver
-                || HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed)))
+                || !SHRGameLifecycle.IsReady)))
             return;
         if (Player == null || Player.Data == null || Player.IsDead() || Player.Data.Disconnected)
         {

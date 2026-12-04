@@ -47,6 +47,8 @@ class InnerNetClientPatch
     [HarmonyPatch(typeof(InnerNetClient), nameof(InnerNetClient.SendOrDisconnect)), HarmonyPrefix]
     public static bool SendOrDisconnectPatch(InnerNetClient __instance, MessageWriter msg)
     {
+        if (SuperNewRoles.Mode.SHRPacketSender.IsSending
+            || (__instance.AmHost && SuperNewRoles.Mode.ModeManager.IsMode(SuperNewRoles.Modules.ModeId.SuperHostRoles))) return true;
         //分割するサイズ。大きすぎるとリトライ時不利、小さすぎると受信パケット取りこぼしが発生しうる。
         //Vanila側で500byteで分割しているため競合を避け1000byteに設定
         var limitSize = 1000;

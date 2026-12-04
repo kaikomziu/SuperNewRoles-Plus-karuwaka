@@ -1,0 +1,380 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AmongUs.GameOptions;
+using AmongUs.InnerNet.GameDataMessages;
+using HarmonyLib;
+using Hazel;
+using InnerNet;
+using SuperNewRoles.Modules;
+using SuperNewRoles.Patches;
+using SuperNewRoles.Roles;
+
+namespace SuperNewRoles.Mode;
+
+public static class SHRRoleAssignment
+{
+    private static readonly Dictionary<byte, RoleTypes> VanillaRoles = new();
+    private static readonly Dictionary<byte, ExPlayerControl> PendingChanges = new();
+    private static int assignmentGeneration;
+    private sealed record IntroRequest(PlayerControl Viewer, PlayerControl[] Players, int ClientId, int Game, int Generation);
+    private static readonly Dictionary<byte, IntroRequest> PendingIntros = new();
+    private static readonly HashSet<byte> InitializingViewers = new();
+    private static readonly Dictionary<(byte Viewer, byte Subject), RoleTypes> InitialRoleViews = new();
+    internal static bool InitialRoleViewMatches(PlayerControl viewer, PlayerControl subject, RoleTypes role)
+        => IsInitializing(viewer) && InitialRoleViews.TryGetValue((viewer.PlayerId, subject.PlayerId), out var sent) && sent == role;
+    internal static void RecordInitialRoleView(PlayerControl viewer, PlayerControl subject, RoleTypes role)
+    {
+        if (IsInitializing(viewer)) InitialRoleViews[(viewer.PlayerId, subject.PlayerId)] = role;
+    }
+    internal static bool Initializing => InitializingViewers.Count != 0;
+    internal static bool IsInitializing(PlayerControl viewer) => viewer != null && InitializingViewers.Contains(viewer.PlayerId);
+    public static bool Capturing { get; private set; }
+    internal static bool InitialOverride(bool unmoddedViewer) => unmoddedViewer;
+
+    public static void Begin()
+    {
+        SHRSpawnPositionGuard.Clear();
+        SHRResetTransport.Clear();
+        SHRRoleTypeUpdater.Clear();
+        assignmentGeneration++;
+        PendingIntros.Clear();
+        InitializingViewers.Clear();
+        InitialRoleViews.Clear();
+        VanillaRoles.Clear();
+        PendingChanges.Clear();
+        Capturing = AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost;
+    }
+
+    public static void Abort()
+    {
+        assignmentGeneration++;
+        PendingIntros.Clear();
+        InitializingViewers.Clear();
+        InitialRoleViews.Clear();
+        Capturing = false;
+        VanillaRoles.Clear();
+    }
+
+    private static bool IsUnmodded(PlayerControl player)
+        => !SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
+            || string.IsNullOrEmpty(version);
+
+    internal static RoleTypes GetViewRole(RoleId customRole, RoleTypes vanillaRole, bool isSelf,
+        bool unmoddedSubject, RoleId viewerRole, bool unmoddedViewer, bool subjectIsImpostor)
+    {
+        if (!unmoddedViewer) return vanillaRole;
+        if (isSelf && unmoddedSubject)
+            return SHRRoleTypes.GetInitialRole(customRole) ?? vanillaRole;
+        if ((viewerRole == RoleId.Jackal || SHRCrewRoleAbility.HasCrewImpostorControls(viewerRole) || SHRNeutralRoleAbility.UsesImpostorControls(viewerRole)
+            || SHRHackerMadmateAbility.HasImpostorControls(viewerRole)) && subjectIsImpostor)
+            return RoleTypes.Scientist;
+        if (unmoddedSubject && (customRole == RoleId.Jackal || SHRCrewRoleAbility.HasCrewImpostorControls(customRole) || SHRNeutralRoleAbility.UsesImpostorControls(customRole)))
+            return RoleTypes.Scientist;
+        return vanillaRole;
+    }
+
+    public static void PrepareModdedClients()
+    {
+        foreach (var player in PlayerControl.AllPlayerControls)
+            if (player?.Data?.Role != null) VanillaRoles[player.PlayerId] = player.Data.Role.Role;
+        SendTables(unmodded: false);
+    }
+
+    internal static void RefreshChangedRole(ExPlayerControl subject, bool refreshOptions = true)
+    {
+        if (Capturing || AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
+            || subject?.Data == null || subject.IsDead() || subject.Data.Disconnected) return;
+        if (SHRAntiBlackout.Active)
+        {
+            PendingChanges[subject.PlayerId] = subject;
+            return;
+        }
+        bool impostor = subject.roleBase.AssignedTeam == AssignedTeamType.Impostor || SHRCatSupport.IsImpostorTeam(subject);
+        RoleTypes canonical = impostor ? RoleTypes.Impostor : RoleTypes.Crewmate;
+        VanillaRoles[subject.PlayerId] = canonical;
+        bool changedView = false;
+        foreach (var viewer in PlayerControl.AllPlayerControls.ToArray())
+        {
+            if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
+            var role = GetViewRole(subject.Role, canonical, viewer == subject.Player, IsUnmodded(subject.Player),
+                ((ExPlayerControl)viewer).Role, true, impostor);
+            if (viewer == subject.Player || subject.Role == RoleId.SchrodingersCat || ((ExPlayerControl)viewer).Role == RoleId.SchrodingersCat)
+                role = SHRMeetingChat.GetCurrentViewRole(viewer, subject.Player);
+            changedView |= !InitialRoleViewMatches(viewer, subject.Player, role);
+            SHRTestRoleAbility.SendRoleView(subject.Player, viewer, role);
+        }
+        if (SHRPlayerOptions.IsVanillaGuest(subject.Player))
+            foreach (var other in PlayerControl.AllPlayerControls.ToArray())
+            {
+                if (other == subject.Player || other?.Data == null || other.Data.Disconnected) continue;
+                ExPlayerControl ex = other;
+                RoleTypes otherCanonical = VanillaRoles.TryGetValue(other.PlayerId, out var saved) ? saved
+                    : ex.roleBase.AssignedTeam == AssignedTeamType.Impostor ? RoleTypes.Impostor : RoleTypes.Crewmate;
+                var role = subject.Role is RoleId.SchrodingersCat or RoleId.Safecracker ? SHRMeetingChat.GetCurrentViewRole(subject.Player, other)
+                    : GetViewRole(ex.Role, otherCanonical, false, IsUnmodded(other), subject.Role, true, ex.roleBase.AssignedTeam == AssignedTeamType.Impostor);
+                changedView |= !InitialRoleViewMatches(subject.Player, other, role);
+                SHRTestRoleAbility.SendRoleView(other, subject.Player, role);
+            }
+        if (!changedView && IsInitializing(subject.Player)) return;
+        if (refreshOptions)
+            SHRPlayerOptions.Send(subject.Player, killCooldown: SHRKillRequests.RemainingCooldown(subject.Player), resetKill: true, resetAbility: true);
+        SHRRoleNameDisplay.Refresh();
+    }
+
+    internal static void FlushPendingChanges()
+    {
+        var changes = PendingChanges.Values.ToArray();
+        PendingChanges.Clear();
+        foreach (var subject in changes)
+            if (ExPlayerControl.ById(subject.PlayerId) == subject) RefreshChangedRole(subject);
+    }
+
+    public static void Complete()
+    {
+        try
+        {
+            SendTables(unmodded: true);
+        }
+        finally { Capturing = false; }
+    }
+
+    private static void SendTables(bool unmodded)
+    {
+        var client = AmongUsClient.Instance;
+        if (!Capturing || client == null || !client.AmHost) return;
+        var players = PlayerControl.AllPlayerControls.ToArray()
+            .Where(p => p != null && p.Data != null && !p.Data.Disconnected).ToArray();
+        bool sharedPreparation = unmodded && players.Where(p => !p.AmOwner).All(IsUnmodded);
+        if (sharedPreparation)
+        {
+            foreach (var player in players.Where(p => !p.AmOwner)) InitializingViewers.Add(player.PlayerId);
+            using var batch = new SHRGameDataBatch(client, -1);
+            foreach (var subject in players.Where(p => !p.AmOwner))
+                batch.Add(writer => SHRMeetingChat.WriteInitialRoleState(writer, subject, subject, true));
+            Logger.Info($"Shared intro preparation players={players.Length}", "SHR.Assign");
+        }
+        foreach (var viewer in players)
+        {
+            if (viewer.AmOwner || IsUnmodded(viewer) != unmodded) continue;
+            int viewerId = client.GetClientIdFromCharacter(viewer);
+            if (viewerId < 0) continue;
+            RoleId viewerRole = ((ExPlayerControl)viewer)?.Role ?? RoleId.None;
+            Logger.Info($"Initial assignment viewer={viewer.PlayerId} name={viewer.Data.PlayerName} color={viewer.Data.DefaultOutfit.ColorId} platform={client.GetClientFromCharacter(viewer)?.PlatformData?.Platform} unmodded={unmodded}", "SHR.Assign");
+            if (unmodded && !sharedPreparation) PrepareInitialIntro(viewer, players);
+            MessageWriter writer = null;
+            int count = 0;
+            try
+            {
+                foreach (var subject in players)
+                {
+                    if (!VanillaRoles.TryGetValue(subject.PlayerId, out var vanilla))
+                    {
+                        if (subject.Data.Role == null) continue;
+                        vanilla = subject.Data.Role.Role;
+                    }
+                    bool impostor = RoleManager.Instance.GetRole(vanilla)?.TeamType == RoleTeamTypes.Impostor;
+                    var role = GetViewRole(((ExPlayerControl)subject)?.Role ?? RoleId.None, vanilla,
+                        subject.PlayerId == viewer.PlayerId, IsUnmodded(subject), viewerRole, unmodded, impostor);
+                    if (writer != null && writer.Length + 32 > 1200)
+                        Flush();
+                    if (writer == null)
+                    {
+                        writer = MessageWriter.Get(SendOption.Reliable);
+                        writer.StartMessage(Tags.GameDataTo);
+                        writer.Write(client.GameId);
+                        writer.WritePacked(viewerId);
+                    }
+                    writer.StartMessage((byte)GameDataTypes.RpcFlag);
+                    writer.WritePacked(subject.NetId);
+                    writer.Write((byte)RpcCalls.SetRole);
+                    new RpcSetRoleMessage(subject.NetId, role, InitialOverride(unmodded)).SerializeRpcValues(writer);
+                    writer.EndMessage();
+                    if (unmodded) RecordInitialRoleView(viewer, subject, role);
+                    if (unmodded && viewer == subject) SHRRoleTypeUpdater.RecordAssigned((ExPlayerControl)subject, role);
+                    count++;
+                    Logger.Debug($"Initial role subject={subject.PlayerId} viewer={viewer.PlayerId} role={role}", "SHR.Assign");
+                }
+                Flush();
+                if (unmodded)
+                {
+                    PendingIntros[viewer.PlayerId] = new(viewer, players, viewerId, client.GameId, assignmentGeneration);
+                    var recipient = client.GetClientFromCharacter(viewer);
+                    Logger.Info($"Intro queued viewer={viewer.PlayerId} ready={recipient?.IsReady} inScene={recipient?.InScene}", "SHR.Assign");
+                }
+            }
+            finally { writer?.Recycle(); }
+
+            void Flush()
+            {
+                if (writer == null) return;
+                writer.EndMessage();
+                if (writer.Length > 1200) throw new InvalidOperationException("SHR role packet exceeds 1200 bytes.");
+                client.SendOrDisconnect(writer);
+                writer.Recycle();
+                writer = null;
+                Logger.Debug($"Initial roles sent viewer={viewer.PlayerId} count={count}", "SHR.Assign");
+                count = 0;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(InnerNetClient), nameof(InnerNetClient.Update))]
+    public static class IntroReadyPatch
+    {
+        public static void Postfix(InnerNetClient __instance)
+        {
+            if (PendingIntros.Count == 0 || Capturing) return;
+            if (__instance != AmongUsClient.Instance) return;
+            if (!__instance.AmHost || __instance.GameState != InnerNetClient.GameStates.Started
+                || __instance.IsGameOver || !ModeManager.IsMode(ModeId.SuperHostRoles))
+            {
+                PendingIntros.Clear();
+                InitializingViewers.Clear();
+                return;
+            }
+            foreach (var pair in PendingIntros.ToArray())
+            {
+                var request = pair.Value;
+                var viewer = request.Viewer;
+                if (request.Game != __instance.GameId || request.Generation != assignmentGeneration
+                    || viewer == null || viewer.Data == null || viewer.Data.Disconnected
+                    || AmongUsClient.Instance.GetClientIdFromCharacter(viewer) != request.ClientId)
+                {
+                    PendingIntros.Remove(pair.Key);
+                    InitializingViewers.Remove(pair.Key);
+                    continue;
+                }
+                var recipient = AmongUsClient.Instance.GetClientFromCharacter(viewer);
+                if (recipient == null || !recipient.InScene || !recipient.IsReady || recipient.Character != viewer) continue;
+                PendingIntros.Remove(pair.Key);
+                Logger.Info($"Intro recipient ready viewer={viewer.PlayerId} client={request.ClientId}", "SHR.Assign");
+                SendInitialIntro(viewer, request.Players.Where(p => p != null && p.Data != null && !p.Data.Disconnected).ToArray());
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnDisconnected))]
+    public static class DisconnectIntroPatch { public static void Prefix() => Abort(); }
+
+    [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnGameEnd))]
+    public static class EndIntroPatch { public static void Prefix() => Abort(); }
+
+    private static void PrepareInitialIntro(PlayerControl viewer, PlayerControl[] players)
+    {
+        InitializingViewers.Add(viewer.PlayerId);
+        var messages = players.Where(p => !p.AmOwner)
+            .Select(subject => IntroMessage(writer => SHRMeetingChat.WriteInitialRoleState(writer, viewer, subject, true))).ToArray();
+        SendIntroMessages(viewer, messages);
+        Logger.Info($"Intro prepared before roles viewer={viewer.PlayerId}", "SHR.Assign");
+    }
+
+    internal static byte[] InitialRestorationOrder(byte[] players, byte viewer, byte host)
+        => players.Distinct().OrderBy(id => id == viewer ? 0 : id == host ? 1 : 2).ToArray();
+
+    private static void SendInitialIntro(PlayerControl viewer, PlayerControl[] players)
+    {
+        var client = AmongUsClient.Instance;
+        int id = client.GetClientIdFromCharacter(viewer);
+        var anchor = players.FirstOrDefault(p => p.AmOwner);
+        if (id < 0 || anchor == null) { InitializingViewers.Remove(viewer.PlayerId); return; }
+        int generation = assignmentGeneration;
+        int game = client.GameId;
+        var byId = players.ToDictionary(p => p.PlayerId);
+        var ordered = InitialRestorationOrder(players.Select(p => p.PlayerId).ToArray(), viewer.PlayerId, anchor.PlayerId)
+            .Select(playerId => byId[playerId]).ToArray();
+        var first = ordered.Take(4).ToArray();
+        var remaining = ordered.Skip(4).ToArray();
+        var messages = new List<byte[]>();
+        messages.Add(IntroMessage(writer =>
+        {
+            SHRMeetingChat.WriteInitialRoleState(writer, viewer, anchor, true);
+            writer.StartMessage((byte)GameDataTypes.RpcFlag);
+            writer.WritePacked(anchor.NetId);
+            writer.Write((byte)RpcCalls.SetRole);
+            new RpcSetRoleMessage(anchor.NetId, SHRMeetingChat.GetCurrentViewRole(viewer, anchor), true).SerializeRpcValues(writer);
+            writer.EndMessage();
+        }));
+        foreach (var subject in first)
+            messages.Add(IntroMessage(writer => SHRMeetingChat.WriteInitialRoleState(writer, viewer, subject, false)));
+        SendIntroMessages(viewer, messages);
+        Logger.Info($"Initial intro released viewer={viewer.PlayerId} restored={first.Length} remaining={remaining.Length}", "SHR.Assign");
+        if (remaining.Length == 0)
+        {
+            InitializingViewers.Remove(viewer.PlayerId);
+            SHRTaskTransfer.SendInitialTasks(viewer);
+            return;
+        }
+        new LateTask(() =>
+        {
+            if (AmongUsClient.Instance != client || client.GameId != game || generation != assignmentGeneration) return;
+            try
+            {
+                if (!client.AmHost || client.GameState != InnerNetClient.GameStates.Started || client.IsGameOver
+                    || !ModeManager.IsMode(ModeId.SuperHostRoles) || viewer == null || viewer.Data == null
+                    || viewer.Data.Disconnected || client.GetClientIdFromCharacter(viewer) != id) return;
+                var restore = remaining.Where(p => p != null && p.Data != null)
+                    .Select(subject => IntroMessage(writer => SHRMeetingChat.WriteInitialRoleState(writer, viewer, subject, false))).ToArray();
+                SendIntroMessages(viewer, restore);
+                Logger.Info($"Initial intro fully restored viewer={viewer.PlayerId}", "SHR.Assign");
+            }
+            finally { InitializingViewers.Remove(viewer.PlayerId); }
+            SHRTaskTransfer.SendInitialTasks(viewer);
+        }, 0.75f, "SHR remaining intro players restore");
+    }
+
+    private static byte[] IntroMessage(Action<MessageWriter> write)
+    {
+        var writer = MessageWriter.Get(SendOption.Reliable);
+        try { write(writer); return writer.ToByteArray(false); }
+        finally { writer.Recycle(); }
+    }
+
+    private static void SendIntroMessages(PlayerControl viewer, IEnumerable<byte[]> messages)
+    {
+        var client = AmongUsClient.Instance;
+        int id = client.GetClientIdFromCharacter(viewer);
+        if (id < 0) return;
+        MessageWriter packet = null;
+        try
+        {
+            foreach (var message in messages)
+            {
+                if (message.Length + 16 > 1000) throw new InvalidOperationException("SHR initial player state exceeds 1000 bytes.");
+                if (packet != null && packet.Length + message.Length > 1000) Flush();
+                if (packet == null)
+                {
+                    packet = MessageWriter.Get(SendOption.Reliable);
+                    packet.StartMessage(Tags.GameDataTo);
+                    packet.Write(client.GameId);
+                    packet.WritePacked(id);
+                }
+                packet.Write(message);
+            }
+            Flush();
+        }
+        finally { packet?.Recycle(); }
+
+        void Flush()
+        {
+            if (packet == null) return;
+            packet.EndMessage();
+            client.SendOrDisconnect(packet);
+            packet.Recycle();
+            packet = null;
+        }
+    }
+
+    [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.RpcSetRole))]
+    public static class CaptureRolePatch
+    {
+        public static bool Prefix(PlayerControl __instance, RoleTypes roleType, bool canOverrideRole)
+        {
+            if (SHRAntiBlackout.RouteRoleUpdate(__instance, roleType, canOverrideRole)) return false;
+            if (!Capturing || !ModeManager.IsMode(ModeId.SuperHostRoles) || !AmongUsClient.Instance.AmHost) return true;
+            VanillaRoles[__instance.PlayerId] = roleType;
+            __instance.StartCoroutine(__instance.CoSetRole(roleType, canOverrideRole));
+            return false;
+        }
+    }
+}

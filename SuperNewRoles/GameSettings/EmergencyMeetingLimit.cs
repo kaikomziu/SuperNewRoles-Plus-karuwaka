@@ -48,6 +48,19 @@ internal static class EmergencyMeetingLimit
             EmergencyCount++;
     }
 
+    internal static void WithoutConsumingMeeting(Action openMeeting)
+    {
+        int count = EmergencyCount;
+        try
+        {
+            openMeeting();
+        }
+        finally
+        {
+            EmergencyCount = count;
+        }
+    }
+
     internal static bool ShouldBlockMeeting(NetworkedPlayerInfo target) =>
         target == null && IsLimitReached;
 

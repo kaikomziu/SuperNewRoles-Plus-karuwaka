@@ -166,6 +166,7 @@ internal class TeleporterAbility : CustomButtonBase, IButtonEffect
     [CustomRPC]
     public void RpcShowTeleportWaitingEffect(ExPlayerControl player, float waitingTime)
     {
+        SuperNewRoles.Mode.SHRTeleporterNotice.Start(waitingTime);
         ShowTeleportWaitingEffect(player, waitingTime);
     }
 
@@ -185,6 +186,7 @@ internal class TeleporterAbility : CustomButtonBase, IButtonEffect
     public void RpcAllTeleportTo(Vector2 position, ExPlayerControl target)
     {
         bool shr = SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles);
+        if (shr) SuperNewRoles.Mode.SHRTeleporterNotice.Complete(target?.Player);
         foreach (var player in ExPlayerControl.ExPlayerControls.ToArray())
         {
             if (!shr) TeleportPlayer(player, position);

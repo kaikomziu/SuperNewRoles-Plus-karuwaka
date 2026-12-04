@@ -81,10 +81,10 @@ public class PartTimerAbility : TargetCustomButtonBase
         ResetTimer();
     }
 
-    internal bool TryEmploySHR()
+    internal bool TryEmploySHR(ExPlayerControl target = null)
     {
         if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !Player.IsAlive() || _isEmployed) return false;
-        ExPlayerControl target = SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player, isTargetable: IsTargetable);
+        target ??= SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player, isTargetable: IsTargetable);
         if (target == null) return false;
         RpcEmploy(target);
         return Employer == target;
@@ -179,15 +179,16 @@ public class PartTimerAbility : TargetCustomButtonBase
     }
     private void setMarkTo(ExPlayerControl player)
     {
-        var partTimerSymbol = ModHelpers.Cs(new Color(0, 1, 0, 1), " ■");
-        NameText.AddNameText(player, partTimerSymbol);
+        NameText.AddNameText(player, EmploymentMark);
     }
+    internal static string EmploymentMark => ModHelpers.Cs(new Color(0, 1, 0, 1), " ■");
     [CustomRPC]
     public void RpcEmploy(ExPlayerControl employer)
     {
         Employer = employer;
         NameText.UpdateNameInfo(Player);
         NameText.UpdateNameInfo(employer);
+        SHRRoleNameDisplay.Refresh();
     }
 
     public override Func<ExPlayerControl, bool> IsTargetable => (target) =>

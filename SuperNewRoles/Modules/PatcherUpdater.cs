@@ -24,6 +24,7 @@ public static class PatcherUpdater
     private static readonly List<string> currentPatchers = ModHelpers.IsAndroid() ? patchers_android : patchers;
     public static void Initialize()
     {
+        if (!AutoUpdater.Enabled) return;
         GameObject gameObject = new("PatcherUpdater");
         GameObject.DontDestroyOnLoad(gameObject);
         gameObject.AddComponent<PatcherUpdaterComponent>().StartCoroutine(CheckAndDownloadPatcher(gameObject).WrapToIl2Cpp());

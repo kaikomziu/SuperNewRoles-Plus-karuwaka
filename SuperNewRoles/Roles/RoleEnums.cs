@@ -154,7 +154,8 @@ public enum RoleId : short
     ElectionCommissioner,
     Orpheus,
     RocketLauncher,
-    Tasker
+    Tasker,
+    RemoteSheriff
 }
 
 public enum GhostRoleId : short

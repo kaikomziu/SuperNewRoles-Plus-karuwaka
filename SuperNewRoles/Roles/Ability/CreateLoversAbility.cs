@@ -104,7 +104,8 @@ public class CreateLoversAbility : TargetCustomButtonBase
         if (Player.IsDead() || Player.Data.Disconnected) return;
         if (ModeManager.IsMode(ModeId.SuperHostRoles) && (AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver)) return;
         if (ModHelpers.Not(_enabledTimeLimit && !_created)) return;
-        if (HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed || MeetingHud.Instance != null || ExileController.Instance != null
+        if ((ModeManager.IsMode(ModeId.SuperHostRoles) ? !SHRGameLifecycle.IsReady : HudManager.Instance == null || HudManager.Instance.IsIntroDisplayed)
+            || MeetingHud.Instance != null || ExileController.Instance != null
             || ModeManager.IsMode(ModeId.SuperHostRoles) && (Player.IsWaitingSpawn() || SHRAntiBlackout.Active)) return;
         _currentTimer += Time.deltaTime;
         if (_currentTimer >= _timeLimit)
@@ -116,6 +117,7 @@ public class CreateLoversAbility : TargetCustomButtonBase
 
     public override void OnClick()
     {
+        if (_created) return;
         if (ShouldIgnoreTarget(Target))
             return;
         if (CurrentTarget == null || CurrentTarget.IsDead() || ShouldIgnoreTarget(CurrentTarget))
@@ -130,10 +132,10 @@ public class CreateLoversAbility : TargetCustomButtonBase
         }
     }
 
-    internal bool TryUseSHR()
+    internal bool TryUseSHR(ExPlayerControl target = null)
     {
         if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles) || !Player.IsAlive() || _created) return false;
-        ExPlayerControl target = SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player,
+        target ??= SetTarget(onlyCrewmates: false, targetingPlayer: Player.Player,
             isTargetable: CanTargetSHR);
         if (target == null) return false;
         Target = target;
@@ -143,6 +145,7 @@ public class CreateLoversAbility : TargetCustomButtonBase
     [CustomRPC]
     public void RpcCustomCreateLovers(ExPlayerControl playerA, ExPlayerControl playerB)
     {
+        if (_created) return;
         CreatedCouple = AssignRoles.CustomSetLovers(playerA, playerB, AssignRoles.LoversIndex, true);
         // キューピッド能力にも作成したラバーズの情報を同期しておく
         if (Player.TryGetAbility<CupidAbility>(out var cupidAbility))

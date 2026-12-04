@@ -1,3 +1,4 @@
+using AmongUs.GameOptions;
 using SuperNewRoles.Mode;
 using SuperNewRoles.Roles;
 using Xunit;
@@ -6,6 +7,13 @@ namespace SuperNewRoles.Tests;
 
 public class SHRShamanTests
 {
+    [Theory]
+    [InlineData(false, true, true, RoleTypes.Impostor)]
+    [InlineData(true, true, true, RoleTypes.Engineer)]
+    [InlineData(true, true, false, RoleTypes.Crewmate)]
+    [InlineData(true, false, true, RoleTypes.Impostor)]
+    public void TaskModePreservesTaskAccessWithoutReplacingTheServantCreationButton(bool tasks, bool required, bool vent, RoleTypes expected)
+        => Assert.Equal(expected, SHRShamanAbility.RoleFor(tasks, required, vent));
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

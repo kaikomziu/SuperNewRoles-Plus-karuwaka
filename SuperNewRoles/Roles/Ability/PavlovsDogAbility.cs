@@ -118,7 +118,7 @@ public class PavlovsDogAbility : AbilityBase
 
     private void OnFixedUpdate()
     {
-        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (HudManager.Instance?.IsIntroDisplayed != false || Player.IsWaitingSpawn()
+        if (ModeManager.IsMode(ModeId.SuperHostRoles) && (!SHRGameLifecycle.IsReady || Player.IsWaitingSpawn()
             || AmongUsClient.Instance?.GameState != InnerNet.InnerNetClient.GameStates.Started || AmongUsClient.Instance.IsGameOver || SHRAntiBlackout.Active)) return;
         if (Player.IsDead())
         {

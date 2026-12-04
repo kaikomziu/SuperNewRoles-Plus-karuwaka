@@ -161,7 +161,7 @@ public static class SendChatPatch
             PlayerControl.LocalPlayer.SetName(originalName);
         }
     }
-    private static string GetWinnerMessage()
+    internal static string GetWinnerMessage()
     {
         StringBuilder builder = new();
         var cond = EndGameManagerSetUpPatch.endGameCondition;

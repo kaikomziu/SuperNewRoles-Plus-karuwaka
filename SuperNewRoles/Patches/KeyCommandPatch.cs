@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using HarmonyLib;
 using SuperNewRoles.HelpMenus;
+using SuperNewRoles.GameSettings;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Mode;
 using UnityEngine;
 
 namespace SuperNewRoles.Patches;
@@ -17,6 +19,7 @@ class ControllerManagerUpdatePatch
 
     public static KeyCode[] HaisonKeyCodes = [KeyCode.H, KeyCode.LeftShift, KeyCode.RightShift];
     static KeyCode[] ForceEndMeetingKeyCodes = [KeyCode.M, KeyCode.LeftShift, KeyCode.RightShift];
+    static readonly KeyCode[] ForceStartMeetingKeyCodes = [KeyCode.N, KeyCode.LeftShift, KeyCode.RightShift];
     static KeyCode[] LogKeyCodes = [KeyCode.S, KeyCode.LeftShift, KeyCode.RightShift];
 
 
@@ -42,6 +45,34 @@ class ControllerManagerUpdatePatch
         //　ゲーム中
         if (AmongUsClient.Instance.GameState == AmongUsClient.GameStates.Started)
         {
+            if (!AmongUsClient.Instance.IsGameOver && MeetingHud.Instance == null && ExileController.Instance == null
+                && ShipStatus.Instance != null && MeetingRoomManager.Instance != null && HudManager.Instance != null
+                && ModHelpers.GetManyKeyDown(ForceStartMeetingKeyCodes)
+                && !HudManager.Instance.IsIntroDisplayed
+                && !SHRRoleAssignment.Capturing && !SHRRoleAssignment.Initializing
+                && !SHRAntiBlackout.Active && !SHRBalancerMeeting.Active
+                && !(GameOptionsManager.Instance.CurrentGameOptions.MapId == 4
+                    && PlayerControl.AllPlayerControls.ToArray().Any(player => player?.Data != null && !player.Data.Disconnected
+                        && !player.notRealPlayer && player.IsWaitingSpawn()))
+                && PlayerControl.LocalPlayer?.Data != null && !PlayerControl.LocalPlayer.Data.Disconnected)
+            {
+                var reporter = PlayerControl.LocalPlayer;
+                Logger.Info($"Opening shortcut meeting reporter={reporter.PlayerId} intro={HudManager.Instance.IsIntroDisplayed} initializing={SHRRoleAssignment.Initializing}", "Meeting.Shortcut");
+                int remaining = reporter.RemainingEmergencies;
+                try
+                {
+                    EmergencyMeetingLimit.WithoutConsumingMeeting(() =>
+                    {
+                        MeetingRoomManager.Instance.AssignSelf(reporter, null);
+                        HudManager.Instance.OpenMeetingRoom(reporter);
+                        reporter.RpcStartMeeting(null);
+                    });
+                }
+                finally
+                {
+                    reporter.RemainingEmergencies = remaining;
+                }
+            }
             // 廃村
             if (ModHelpers.GetManyKeyDown(HaisonKeyCodes))
             {

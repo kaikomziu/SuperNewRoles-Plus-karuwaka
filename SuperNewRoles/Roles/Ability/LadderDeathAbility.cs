@@ -40,7 +40,7 @@ public class LadderDeathAbility : AbilityBase
     private void OnFixedUpdate()
     {
         if (ModeManager.IsMode(ModeId.SuperHostRoles) && (MeetingHud.Instance != null || ExileController.Instance != null
-            || SHRAntiBlackout.Active || HudManager.Instance?.IsIntroDisplayed != false || Player.Data.Disconnected)) return;
+            || SHRAntiBlackout.Active || !SHRGameLifecycle.IsReady || Player.Data.Disconnected)) return;
         if (Player.IsDead()) return;
         if (!_targetLadderData.TryGetValue(Player.PlayerId, out Vector3 pos)) return;
         if (Vector2.Distance(pos, Player.transform.position) >= 0.5f) return;

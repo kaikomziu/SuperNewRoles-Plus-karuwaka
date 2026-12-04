@@ -138,6 +138,9 @@ public class AssignmentsSettingInfomationHelpMenu : HelpMenuCategoryBase
         {
             if (role.AssignTeam != assignedTeam || role.Percentage == 0 || role.NumberOfCrews == 0)
                 continue;
+            if (!SuperNewRoles.Mode.SHRRoleTypes.ShouldShowInSettings(role.RoleId,
+                SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles), GameOptionsManager.Instance.CurrentGameOptions.MapId))
+                continue;
             if (!CustomRoleManager.TryGetRoleById(role.RoleId, out var roleBase) || roleBase.HiddenOption)
                 continue;
 

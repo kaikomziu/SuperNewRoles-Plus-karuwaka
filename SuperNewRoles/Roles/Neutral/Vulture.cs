@@ -93,18 +93,16 @@ public class EatDeadBodyAbility : CustomButtonBase
                 SuperNewRoles.CustomOptions.Categories.GameSettingOptions.InitialCooldown);
         });
         SubscribeWithAbility(WrapUpEvent.Instance, _ => shrReadyAt = Time.unscaledTime + DefaultTimer);
-        if (SHRPlayerOptions.IsVanillaGuest(Player.Player))
-            Player.AttachAbility(new SHRAbilityTriggerAbility(SHRAbilityTrigger.Pet, _ => TryEatSHR(),
-                () => shrInitialized && Player.IsAlive() && SHRRemaining <= 0f && HasNearbyDeadBody()), new AbilityParentAbility(this));
     }
 
-    internal bool TryEatSHR()
+    internal bool TryEatSHR(byte? targetId = null)
     {
         if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
             || !shrInitialized || !Player.IsAlive() || SHRRemaining > 0f || MeetingHud.Instance != null
             || ExileController.Instance != null || SHRAntiBlackout.Active || Player.Player.inVent) return false;
         var body = UnityEngine.Object.FindObjectsOfType<DeadBody>()
             .Where(body => body != null && !body.Reported && !Vulture.SHREatenBodies.Contains(body.ParentId)
+                && (!targetId.HasValue || body.ParentId == targetId.Value)
                 && Vector2.Distance(Player.GetTruePosition(), body.TruePosition) <= Player.MaxReportDistance
                 && !PhysicsHelpers.AnythingBetween(Player.GetTruePosition(), body.TruePosition, Constants.ShipAndObjectsMask, false))
             .OrderBy(body => Vector2.Distance(Player.GetTruePosition(), body.TruePosition)).FirstOrDefault();
@@ -225,7 +223,7 @@ public class EatDeadBodyAbility : CustomButtonBase
             {
                 ateDeadBody = true;
                 ateOrpheusRitualCorpse |= OrpheusMainAbility.IsManagedCorpseBody(deadBody);
-                GameObject.Destroy(deadBody.gameObject);
+                if (!shr) GameObject.Destroy(deadBody.gameObject);
             }
         }
         if (!ateDeadBody && !shr)

@@ -141,6 +141,9 @@ public class CustomSidekickButtonAbility : TargetCustomButtonBase
         if (player == null || data == null) return;
         Logger.Info($"RpcSidekicked: {player.PlayerId}, {data.RoleId}, {data.IsVanilla}, {data.IsPromote}, {data.PromoteToRole}, {data.PromoteToRoleVanilla}");
 
+        if (SuperNewRoles.Mode.ModeManager.IsMode(SuperNewRoles.Modules.ModeId.SuperHostRoles))
+            Logger.Info($"Before sidekick source={Player.PlayerId} sourcePosition={Player.GetTruePosition()} target={player.PlayerId} targetPosition={player.GetTruePosition()}", "SHR.Position");
+        SuperNewRoles.Mode.SHRSpawnPositionGuard.Capture(player, "sidekick");
         player.SetRole(data.RoleId);
         if (data.IsPromote)
         {
@@ -171,6 +174,13 @@ public class CustomSidekickButtonAbility : TargetCustomButtonBase
         if (SuperNewRoles.Mode.SHRNeutralRoleAbility.Supports(player.Role))
             SuperNewRoles.Mode.SHRRoleAssignment.RefreshChangedRole(player);
         NameText.UpdateAllNameInfo();
+        if (data.RoleId == RoleId.PavlovsDog)
+            SuperNewRoles.Mode.SHRRoleTypeUpdater.RequestUpdate(player);
+        if (SuperNewRoles.Mode.ModeManager.IsMode(SuperNewRoles.Modules.ModeId.SuperHostRoles))
+        {
+            Logger.Info($"After sidekick source={Player.PlayerId} sourcePosition={Player.GetTruePosition()} target={player.PlayerId} targetPosition={player.GetTruePosition()}", "SHR.Position");
+            SuperNewRoles.Mode.SHRMurderSync.TraceSettledPosition(player, "sidekick");
+        }
     }
 }
 

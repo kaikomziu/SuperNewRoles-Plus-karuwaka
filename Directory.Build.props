@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <AmongUs Condition="'$(AmongUs)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Among Us</AmongUs>
+    <Build Condition="'$(Build)' == ''">$(AmongUs)/BepInEx</Build>
+  </PropertyGroup>
+</Project>

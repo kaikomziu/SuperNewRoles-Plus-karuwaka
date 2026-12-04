@@ -9,6 +9,13 @@ namespace SuperNewRoles.Tests;
 public class SHRCatTests
 {
     [Theory]
+    [InlineData(SchrodingersCatTeam.Madmate)]
+    [InlineData(SchrodingersCatTeam.Friends)]
+    [InlineData(SchrodingersCatTeam.PavlovFriends)]
+    public void KillEnabledCatsReceiveKillControlsEvenOnFriendTeams(SchrodingersCatTeam team)
+        => Assert.Equal(RoleTypes.Impostor, SHRCatSupport.ControlRole(team, false, true));
+
+    [Theory]
     [InlineData(SchrodingersCatTeam.SchrodingersCat, false, RoleTypes.Crewmate)]
     [InlineData(SchrodingersCatTeam.SchrodingersCat, true, RoleTypes.Crewmate)]
     [InlineData(SchrodingersCatTeam.Crewmate, true, RoleTypes.Crewmate)]

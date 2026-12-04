@@ -48,7 +48,16 @@ public static class ReportDeadBodyHostPatch
             return false;
         if (AmongUsClient.Instance.AmHost && ModeManager.IsMode(ModeId.SuperHostRoles)
             && target != null && Roles.Neutral.Vulture.SHREatenBodies.Contains(target.PlayerId))
+        {
+            SHRVultureReportNotice.RpcBlocked(__instance);
             return false;
+        }
+        if (AmongUsClient.Instance.AmHost && ModeManager.IsMode(ModeId.SuperHostRoles)
+            && target != null && ((ExPlayerControl)__instance).GetAbility<Roles.Neutral.EatDeadBodyAbility>() is { } vulture)
+        {
+            vulture.TryEatSHR(target.PlayerId);
+            return false;
+        }
         if (AmongUsClient.Instance.AmHost)
             return ReportDeadBodyHostEvent.Invoke(__instance, target);
         return true;

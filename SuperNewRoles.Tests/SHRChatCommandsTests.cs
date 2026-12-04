@@ -10,6 +10,16 @@ namespace SuperNewRoles.Tests;
 public class SHRChatCommandsTests
 {
     [Fact]
+    public void EnabledRolesKeepWholeEntriesInRowsOfAtMostFour()
+    {
+        var entries = Enumerable.Range(1, 9).Select(i => $"長い役職名{i} : 1人　100%").ToArray();
+        var rows = SHRChatCommands.FormatEnabledRoleRows(entries).Split('\n');
+        Assert.Equal(new[] { 4, 4, 1 }, rows.Select(row => Regex.Matches(row, "<nobr>").Count));
+        foreach (string entry in entries)
+            Assert.Contains($"<nobr>{entry}</nobr>", rows.Single(row => row.Contains($"<nobr>{entry}</nobr>")));
+    }
+
+    [Fact]
     public void SwitchLongRepliesUseShortLinesAndByteLimitedMessagesWithoutChangingTextOrTags()
     {
         string text = "<size=80%>\n" + string.Concat(Enumerable.Repeat("自陣営以外のキルができる陣営が全滅した上で、自陣営とクルーが同数以下になれば勝利します。", 10)) + "\n人数:1\n</size>";

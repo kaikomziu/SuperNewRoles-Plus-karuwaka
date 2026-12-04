@@ -174,6 +174,7 @@ public static class VersionUpdatesUI
     }
     private static IEnumerator GenerateVersionList(Scroller scroller, TextMeshPro selectText)
     {
+        if (!AutoUpdater.Enabled) yield break;
         bool active = true;
         LoadingUI.ShowLoadingUI(scroller.Inner.transform, () => ModTranslation.GetString("VersionUpdateLoading"), () => active);
         UnityWebRequest request = UnityWebRequest.Get(VersionListUrl);

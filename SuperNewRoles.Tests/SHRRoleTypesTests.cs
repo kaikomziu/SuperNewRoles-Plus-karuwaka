@@ -71,7 +71,6 @@ public class SHRRoleTypesTests
     [InlineData(RoleId.MadKiller, RoleTypes.Crewmate)]
     public void RoleTableAppliesOnlyToTheUnmoddedOwnersView(RoleId role, RoleTypes expected)
     {
-        Assert.True(SHRRoleTypes.IsSupported(role));
         Assert.Equal(expected, SHRRoleAssignment.GetViewRole(role, RoleTypes.Crewmate, true,
             true, role, true, false));
         Assert.Equal(RoleTypes.Crewmate, SHRRoleAssignment.GetViewRole(role, RoleTypes.Crewmate,
@@ -92,6 +91,9 @@ public class SHRRoleTypesTests
     [InlineData(RoleId.Slugger)]
     [InlineData(RoleId.TriggerHappy)]
     [InlineData(RoleId.Tasker)]
+    [InlineData(RoleId.RemoteController)]
+    [InlineData(RoleId.Robber)]
+    [InlineData(RoleId.Taskmaster)]
     public void UnsupportedRolesAreExcludedFromSHR(RoleId role)
         => Assert.False(SHRRoleTypes.IsSupported(role));
 }

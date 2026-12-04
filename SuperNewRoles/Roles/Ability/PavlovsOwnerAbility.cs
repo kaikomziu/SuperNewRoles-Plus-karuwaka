@@ -26,6 +26,7 @@ public class PavlovsOwnerAbility : AbilityBase
     internal string SHRStatus => _data.maxSidekickCount > 0 ? $" ({Math.Max(0, _data.maxSidekickCount - _sidekickCount)})" : "";
     private KnowOtherAbility _knowOtherAbility;
     private PavlovsDogAbility dogAbility;
+    internal bool CanCreateSHR => CanCreateSidekick(Player);
 
     public PavlovsOwnerAbility(PavlovsOwnerData data)
     {

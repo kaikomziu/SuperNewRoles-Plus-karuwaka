@@ -29,6 +29,16 @@ public class SHRAbilityTriggerTests
         SuperNewRoles.CustomOptions.Categories.InitialCooldownType setting, float expected)
         => Assert.Equal(expected, SuperNewRoles.Mode.SHRKillRequests.InitialCooldown(27f, setting));
 
+    [Theory]
+    [InlineData(false, 0f, false)]
+    [InlineData(false, 10f, false)]
+    [InlineData(false, 30f, false)]
+    [InlineData(true, 10f, false)]
+    [InlineData(true, 0f, true)]
+    [InlineData(true, 9f, true)]
+    public void InitialKillResetIsOnlyNeededForChangedTimersOnKillControls(bool controls, float initial, bool expected)
+        => Assert.Equal(expected, SuperNewRoles.Mode.SHRKillRequests.NeedsInitialReset(controls, initial));
+
     [Fact]
     public void ShapeshiftRevertIsDistinctFromTargetSelection()
     {
