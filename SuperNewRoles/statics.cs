@@ -21,6 +21,7 @@ public static class VersionInfo
     private static Version _version;
     public static Version Current => _version ??= SuperNewRolesPlugin.Assembly.GetName().Version;
     public static string VersionString => Current.ToString() + (SnapShotVersion?.ToString() ?? string.Empty);
+    public static string CompatibilityVersion => Current.ToString(4);
 
     public static bool IsSnapShot => SnapShotVersion != null;
     public static char? SnapShotVersion = 'α';

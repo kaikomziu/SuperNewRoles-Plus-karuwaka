@@ -172,16 +172,21 @@ public static class SyncVersion
     }
 
     private static SyncErrorType ValidateSyncPayload(SyncVersionPayload data)
+        => ValidateCompatibility(VersionInfo.VersionString, data.Version, VersionData.CurrentHash, data.Hash,
+            VersionData.CurrentRpcMap, data.RpcMap, !data.BroadcastPresent
+                || Statics.AreAmongUsBroadcastVersionsCompatible(LocalBroadcastVersion, data.BroadcastVersion));
+
+    internal static SyncErrorType ValidateCompatibility(string localVersion, string remoteVersion,
+        string localHash, string remoteHash, string localRpcMap, string remoteRpcMap, bool amongUsCompatible)
     {
-        if (data.Version != VersionInfo.VersionString)
+        if (!SNRVersionCompatibility.AreCompatible(localVersion, remoteVersion))
             return SyncErrorType.VersionMismatch;
-        if (data.Hash != VersionData.CurrentHash)
-            return SyncErrorType.HashMismatch;
-        if (data.RpcMap != VersionData.CurrentRpcMap)
+        if (remoteRpcMap != localRpcMap)
             return SyncErrorType.RpcMapMismatch;
-        if (data.BroadcastPresent
-            && !Statics.AreAmongUsBroadcastVersionsCompatible(LocalBroadcastVersion, data.BroadcastVersion))
+        if (!amongUsCompatible)
             return SyncErrorType.AmongUsVersionMismatch;
+        if (remoteHash != localHash)
+            return SyncErrorType.HashMismatch;
         return SyncErrorType.NotMismatch;
     }
 
@@ -224,7 +229,7 @@ public static class SyncVersion
 
         MessageWriter writer = AmongUsClient.Instance.StartRpcImmediately(PlayerControl.LocalPlayer.NetId, (byte)CustomRPCManager.SNRSyncVersionRpc, SendOption.Reliable, -1);
         writer.Write(localId);
-        writer.Write(VersionInfo.VersionString);
+        writer.Write(VersionInfo.CompatibilityVersion);
         writer.Write(VersionData.CurrentHash);
         writer.Write(VersionData.CurrentRpcMap);
         writer.Write(LocalBroadcastVersion);
@@ -284,7 +289,7 @@ public static class SyncVersion
         byte hostId = host.PlayerId;
         if (!VersionData.VersionMap.TryGetValue(hostId, out string hostSnr) || string.IsNullOrEmpty(hostSnr))
             return false;
-        if (VersionInfo.VersionString != hostSnr)
+        if (!SNRVersionCompatibility.AreCompatible(VersionInfo.VersionString, hostSnr))
             return true;
         if (!VersionData.RpcMapByPlayer.TryGetValue(hostId, out string hostRpc) || string.IsNullOrEmpty(hostRpc))
             return false;
