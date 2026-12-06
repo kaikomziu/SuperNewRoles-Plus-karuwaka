@@ -20,6 +20,7 @@ class ControllerManagerUpdatePatch
     public static KeyCode[] HaisonKeyCodes = [KeyCode.H, KeyCode.LeftShift, KeyCode.RightShift];
     static KeyCode[] ForceEndMeetingKeyCodes = [KeyCode.M, KeyCode.LeftShift, KeyCode.RightShift];
     static readonly KeyCode[] ForceStartMeetingKeyCodes = [KeyCode.N, KeyCode.LeftShift, KeyCode.RightShift];
+    static readonly KeyCode[] KillFlashKeyCodes = [KeyCode.K, KeyCode.L, KeyCode.LeftControl];
     static KeyCode[] LogKeyCodes = [KeyCode.S, KeyCode.LeftShift, KeyCode.RightShift];
 
 
@@ -45,6 +46,8 @@ class ControllerManagerUpdatePatch
         //　ゲーム中
         if (AmongUsClient.Instance.GameState == AmongUsClient.GameStates.Started)
         {
+            if (ModHelpers.GetManyKeyDown(KillFlashKeyCodes))
+                SHRKillFlash.Request(PlayerControl.LocalPlayer);
             if (!AmongUsClient.Instance.IsGameOver && MeetingHud.Instance == null && ExileController.Instance == null
                 && ShipStatus.Instance != null && MeetingRoomManager.Instance != null && HudManager.Instance != null
                 && ModHelpers.GetManyKeyDown(ForceStartMeetingKeyCodes)

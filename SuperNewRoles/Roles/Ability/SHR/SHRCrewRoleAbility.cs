@@ -335,11 +335,12 @@ public sealed class SHRCrewRoleAbility : AbilityBase
     internal static SystemTypes FlashSystem(int map) => map == 2 ? SystemTypes.Laboratory
         : map == 4 ? SystemTypes.HeliSabotage : SystemTypes.Reactor;
 
-    internal static void Flash(PlayerControl viewer, float duration)
+    internal static void Flash(PlayerControl viewer, float duration, bool allowModded = false)
     {
         var client = AmongUsClient.Instance;
         var ship = ShipStatus.Instance;
-        if (client?.AmHost != true || !SHRPlayerOptions.IsVanillaGuest(viewer) || ship == null) return;
+        if (client?.AmHost != true || viewer?.Data == null || viewer.Data.Disconnected || viewer.AmOwner
+            || (!allowModded && !SHRPlayerOptions.IsVanillaGuest(viewer)) || ship == null) return;
         var system = FlashSystem(GameOptionsManager.Instance.CurrentGameOptions.MapId);
         bool RealAlarm() => ship.Systems.TryGetValue(system, out var data) && data.TryCast<ICriticalSabotage>()?.IsActive == true;
         if (RealAlarm()) return;

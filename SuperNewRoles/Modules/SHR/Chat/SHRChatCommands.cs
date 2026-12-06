@@ -14,7 +14,7 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
@@ -40,6 +40,7 @@ public static class SHRChatCommands
             "/t" or "/template" => Command.Template,
             "/say" => Command.Say,
             "/m" or "/myrole" => Command.MyRole,
+            "/kf" => Command.KillFlash,
             _ => Command.None,
         };
     }
@@ -90,7 +91,8 @@ public static class SHRChatCommands
         {
             case Command.List:
                 Reply(source, CommanderTitle, FormatCommandList(ModTranslation.GetString("SHR.Commands.Help") + "\n" + ModTranslation.GetString("SHR.Commands.ExtraHelp")
-                    + "\n" + ModTranslation.GetString("SHR.Commands.TemplateHelp") + "\n" + ModTranslation.GetString("SHR.Commands.SayMyRoleHelp"),
+                    + "\n" + ModTranslation.GetString("SHR.Commands.TemplateHelp") + "\n" + ModTranslation.GetString("SHR.Commands.SayMyRoleHelp")
+                    + "\n" + ModTranslation.GetString("SHR.Commands.KillFlashHelp"),
                     ModTranslation.GetString("SHR.Commands.RoleCommandsHeading")));
                 break;
             case Command.EnabledRoles:
@@ -128,6 +130,9 @@ public static class SHRChatCommands
                 if (AmongUsClient.Instance.GameState != InnerNetClient.GameStates.Started || ((ExPlayerControl)source)?.roleBase == null)
                     Reply(source, CommanderTitle, ModTranslation.GetString("HelpMenu.MyRoleInformation.InLobbyText"));
                 else SendRoleInfo(source, ((ExPlayerControl)source).roleBase);
+                break;
+            case Command.KillFlash:
+                SHRKillFlash.Request(source);
                 break;
         }
     }
