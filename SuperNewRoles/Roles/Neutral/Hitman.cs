@@ -1,3 +1,4 @@
+using SuperNewRoles.Modules.Compatibility;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -115,6 +116,9 @@ public class HitmanAbility : AbilityBase
         Data = data;
         _timer = Data.ChangeTargetTime;
     }
+    internal static bool SimulateAtHost(bool hostMode, bool isHost, bool officialOwner)
+        => hostMode && isHost && !officialOwner;
+
     public override void AttachToAlls()
     {
         _killButtonAbility = new CustomKillButtonAbility(
@@ -140,7 +144,8 @@ public class HitmanAbility : AbilityBase
         Player.AttachAbility(_impostorVisionAbility, new AbilityParentAbility(this));
 
         SubscribeWithAbility(NameTextUpdateEvent.Instance, OnNameTextUpdate);
-        if (ModeManager.IsMode(ModeId.SuperHostRoles) && AmongUsClient.Instance?.AmHost == true)
+        if (SimulateAtHost(ModeManager.IsMode(ModeId.SuperHostRoles), AmongUsClient.Instance?.AmHost == true,
+            SNRProtocolCompatibility.IsOfficialPeer(Player.PlayerId)))
         {
             SubscribeWithAbility(FixedUpdateEvent.Instance, OnFixedUpdate);
             SubscribeWithAbility(MurderEvent.Instance, OnMurder);
@@ -268,7 +273,16 @@ public class HitmanAbility : AbilityBase
     }
     private void RpcSyncCount()
     {
+        RpcSyncCount(this, _successCount, _failedCount);
         RpcSyncCount(this, _successCount, _failedCount, _timer);
+    }
+
+    [CustomRPC]
+    public static void RpcSyncCount(HitmanAbility ability, int successCount, int failedCount)
+    {
+        if (ability == null) return;
+        ability._successCount = successCount;
+        ability._failedCount = failedCount;
     }
 
     [CustomRPC]

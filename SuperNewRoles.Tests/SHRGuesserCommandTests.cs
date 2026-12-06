@@ -64,4 +64,12 @@ public class SHRGuesserCommandTests
     public void SHR1DeathViewOnlyHidesOtherLivingSpeakersFromLivingViewers(
         bool viewerDead, bool speakerDead, bool self, bool expected)
         => Assert.Equal(expected, SHRMeetingChat.HideSpeaker(viewerDead, speakerDead, self));
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void OfficialClientsNeverReceiveTheVanillaChatMask(bool vanillaGuest, bool officialPeer, bool expected)
+        => Assert.Equal(expected, SHRMeetingChat.UsesChatMask(vanillaGuest, officialPeer));
 }

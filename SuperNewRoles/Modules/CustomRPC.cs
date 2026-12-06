@@ -111,6 +111,8 @@ public static class CustomRPCManager
     /// </summary>
     [ThreadStatic]
     private static MethodBase? ReceivedRpcMethod;
+    [ThreadStatic]
+    internal static byte? ReceivedRpcSender;
     private static volatile bool WovenRpcEnabled;
 
     internal static void ActivateWovenRpc() => WovenRpcEnabled = true;
@@ -404,7 +406,7 @@ public static class CustomRPCManager
     internal static void SendRpc(MethodBase method, object? instance, object[] args)
     {
         // RPC ID をキャッシュから取得
-        if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+        if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles) || SNRProtocolCompatibility.HasOfficialPeers)
         {
             foreach (var peer in AmongUsClient.Instance.allClients.ToArray())
             {
@@ -423,6 +425,16 @@ public static class CustomRPCManager
     internal static void SendRpcTo(MethodBase method, object? instance, object[] args, int targetClientId)
     {
         var rpcId = RpcIdsByMethod[method];
+        if (targetClientId >= 0)
+        {
+            var peer = AmongUsClient.Instance.GetClient(targetClientId)?.Character;
+            if (peer != null)
+            {
+                if (!SNRProtocolCompatibility.CanSendRpc(peer.PlayerId, rpcId)) return;
+                args = SNRProtocolCompatibility.PrepareArguments(peer.PlayerId, method, args);
+                if (args == null) return;
+            }
+        }
         // RPC送信の準備
         var writer = AmongUsClient.Instance.StartRpcImmediately(PlayerControl.LocalPlayer.NetId, SNRRpcId, SendOption.Reliable, targetClientId);
         int payloadStart = writer.Position;
@@ -491,7 +503,7 @@ public static class CustomRPCManager
         /// <summary>
         /// RPC受信後に呼び出されるメソッド
         /// </summary>
-        public static void Postfix(byte callId, MessageReader reader)
+        public static void Postfix(PlayerControl __instance, byte callId, MessageReader reader)
         {
             // 移動RPCは出さない。SNR 本体は内側の rpcId だけを残す。
             if (callId != SNRNetworkTransformRpc && callId != SNRRpcId)
@@ -545,7 +557,10 @@ public static class CustomRPCManager
                             }
                         }
 
+                        var previousMethod = ReceivedRpcMethod;
+                        var previousSender = ReceivedRpcSender;
                         ReceivedRpcMethod = method;
+                        ReceivedRpcSender = __instance.PlayerId;
                         try
                         {
                             Logger.Info($"Invoking RPC: {method.Name}");
@@ -555,7 +570,8 @@ public static class CustomRPCManager
                         {
                             // Harmony prefix が実行されない経路や、元メソッドが例外を投げる経路でも
                             // 次のローカル RPC に受信状態を持ち越さない。
-                            ReceivedRpcMethod = null;
+                            ReceivedRpcMethod = previousMethod;
+                            ReceivedRpcSender = previousSender;
                         }
                     }
                     catch (Exception ex)

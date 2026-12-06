@@ -5,6 +5,7 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using SuperNewRoles.Events;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Modules.Compatibility;
 using SuperNewRoles.Roles.Ability;
 using UnityEngine;
 using InnerNet;
@@ -52,8 +53,7 @@ public static class SHRVanillaRpcRouter
     internal static bool CanAssignTasks(ExPlayerControl player)
         => player?.Player != null && AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost
             && ModeManager.IsMode(ModeId.SuperHostRoles) && !player.AmOwner
-            && (!Patches.SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
-                || string.IsNullOrEmpty(version));
+            && SHRPlayerOptions.IsVanillaGuest(player.Player);
 
     internal static bool CanTeleportLifeState(bool alive, bool allowDead) => alive || allowDead;
 
@@ -85,17 +85,20 @@ public static class SHRVanillaRpcRouter
             return true;
         }
 
+        bool officialAlreadyApplied = received && CustomRPCManager.ReceivedRpcSender is byte sender
+            && SNRProtocolCompatibility.IsOfficialPeer(sender);
         switch (operation)
         {
             case Operation.Camouflage:
                 ((ExPlayerControl)args[0])?.GetAbility<CamouflagerAbility>()?.SHRController?.Start();
                 break;
             case Operation.Kill:
-                SHRMurderSync.Murder((ExPlayerControl)args[0], (ExPlayerControl)args[args.Length == 3 ? 1 : 0]);
+                SHRMurderSync.Murder((ExPlayerControl)args[0], (ExPlayerControl)args[args.Length == 3 ? 1 : 0],
+                    officialAlreadyApplied: officialAlreadyApplied);
                 break;
             case Operation.Suicide:
                 SHRMurderSync.Murder((ExPlayerControl)args[args.Length == 3 ? 1 : 0],
-                    (ExPlayerControl)args[args.Length == 3 ? 1 : 0], finalStatus: FinalStatus.Suicide);
+                    (ExPlayerControl)args[args.Length == 3 ? 1 : 0], finalStatus: FinalStatus.Suicide, officialAlreadyApplied: officialAlreadyApplied);
                 break;
             case Operation.Exile:
                 Exile((ExPlayerControl)args[args.Length == 3 ? 1 : 0]);

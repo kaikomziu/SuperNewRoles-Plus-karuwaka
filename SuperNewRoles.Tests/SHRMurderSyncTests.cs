@@ -32,4 +32,11 @@ public class SHRMurderSyncTests
     [InlineData(ModeId.WCBattleRoyal, true, false)]
     public void OnlySHRHostReplacesCustomDeathTransport(ModeId mode, bool isHost, bool expected)
         => Assert.Equal(expected, SHRMurderSync.UsesVanillaResult(mode, isHost));
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    public void OnlyAlreadyAppliedOfficialDeathsSkipTheNativeEcho(bool alreadyApplied, bool officialViewer, bool expected)
+        => Assert.Equal(expected, SHRMurderSync.ShouldSendDeath(alreadyApplied, officialViewer));
 }

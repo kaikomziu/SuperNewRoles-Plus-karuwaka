@@ -7,6 +7,31 @@ namespace SuperNewRoles.Tests;
 public class SHRInitialRoleOverrideTests
 {
     [Fact]
+    public void OfficialProxyDoesNotReceiveALockedCrewmateRoleBeforeItsCustomRoleIsKnown()
+    {
+        Assert.False(SHRRoleAssignment.ShouldSendInitialTable(SHRRoleAssignment.InitialRolePhase.ModdedPreparation,
+            nativeControls: false, officialPeer: true));
+        Assert.False(SHRRoleAssignment.ShouldSendInitialTable(SHRRoleAssignment.InitialRolePhase.OfficialAssignment,
+            nativeControls: true, officialPeer: true));
+        Assert.True(SHRRoleAssignment.ShouldSendInitialTable(SHRRoleAssignment.InitialRolePhase.NativeAssignment,
+            nativeControls: true, officialPeer: true));
+        Assert.True(SHRRoleAssignment.InitialOverride(true));
+    }
+
+    [Theory]
+    [InlineData(false, false, (int)SHRRoleAssignment.InitialRolePhase.ModdedPreparation)]
+    [InlineData(false, true, (int)SHRRoleAssignment.InitialRolePhase.OfficialAssignment)]
+    [InlineData(true, false, (int)SHRRoleAssignment.InitialRolePhase.NativeAssignment)]
+    [InlineData(true, true, (int)SHRRoleAssignment.InitialRolePhase.NativeAssignment)]
+    public void EveryRecipientUsesExactlyOneInitialRoleTable(bool nativeControls, bool officialPeer,
+        int expected)
+    {
+        var selected = System.Enum.GetValues<SHRRoleAssignment.InitialRolePhase>()
+            .Where(phase => SHRRoleAssignment.ShouldSendInitialTable(phase, nativeControls, officialPeer));
+        Assert.Equal((SHRRoleAssignment.InitialRolePhase)expected, Assert.Single(selected));
+    }
+
+    [Fact]
     public void VanillaInitialAssignmentKeepsLaterLivingRoleChangesAvailable()
         => Assert.True(SHRRoleAssignment.InitialOverride(true));
 

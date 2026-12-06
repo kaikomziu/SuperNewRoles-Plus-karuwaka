@@ -30,8 +30,7 @@ public static class SHRRoleNameDisplay
     internal static void Refresh() => nextUpdate = 0f;
 
     private static bool IsUnmodded(PlayerControl player)
-        => !SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
-            || string.IsNullOrEmpty(version);
+        => SHRPlayerOptions.IsVanillaGuest(player);
 
     public static void Restore()
     {

@@ -2,6 +2,7 @@ using Hazel;
 using InnerNet;
 using SuperNewRoles.Events.PCEvents;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Modules.Compatibility;
 
 namespace SuperNewRoles.Mode;
 
@@ -14,7 +15,10 @@ public static class SHRMurderSync
         => MurderResultFlags.DecisionByHost | (protectedByGuardian
             ? MurderResultFlags.FailedProtected : MurderResultFlags.Succeeded);
 
-    public static void Murder(ExPlayerControl source, ExPlayerControl target, bool explosion = false, FinalStatus? finalStatus = null, bool bypassGuards = false)
+    internal static bool ShouldSendDeath(bool officialAlreadyApplied, bool officialViewer)
+        => !officialAlreadyApplied || !officialViewer;
+
+    public static void Murder(ExPlayerControl source, ExPlayerControl target, bool explosion = false, FinalStatus? finalStatus = null, bool bypassGuards = false, bool officialAlreadyApplied = false)
     {
         var client = AmongUsClient.Instance;
         if (client == null || !UsesVanillaResult(CustomOptions.Categories.Categories.ModeOption, client.AmHost)
@@ -39,11 +43,12 @@ public static class SHRMurderSync
         Logger.Info($"Before murder source={source.PlayerId} sourcePosition={source.GetTruePosition()} target={target.PlayerId} targetPosition={target.GetTruePosition()} flags={flags}", "SHR.Position");
         if (flags.HasFlag(MurderResultFlags.Succeeded) && SHRPrivatePlayerEffects.IsHidden(target))
             SHRPrivatePlayerEffects.HideInVent(target, false);
-        if (flags.HasFlag(MurderResultFlags.Succeeded) && SHRPrivatePlayerEffects.IsHidden(source))
+        if (officialAlreadyApplied || flags.HasFlag(MurderResultFlags.Succeeded) && SHRPrivatePlayerEffects.IsHidden(source))
         {
             foreach (var viewer in PlayerControl.AllPlayerControls)
             {
                 if (viewer == null || viewer.AmOwner || viewer.Data == null || viewer.Data.Disconnected) continue;
+                if (!ShouldSendDeath(officialAlreadyApplied, SNRProtocolCompatibility.IsOfficialPeer(viewer.PlayerId))) continue;
                 int id = client.GetClientIdFromCharacter(viewer);
                 if (id < 0) continue;
                 Send(SHRPrivatePlayerEffects.IsHiddenFrom(source, viewer) ? target.Player : actor, id);

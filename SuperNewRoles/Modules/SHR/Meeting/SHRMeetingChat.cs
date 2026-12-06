@@ -6,6 +6,7 @@ using HarmonyLib;
 using Hazel;
 using InnerNet;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Modules.Compatibility;
 using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Ability;
 using AmongUs.GameOptions;
@@ -35,6 +36,13 @@ public static class SHRMeetingChat
 
     internal static bool HideSpeaker(bool viewerDead, bool speakerDead, bool isSelf)
         => !viewerDead && !speakerDead && !isSelf;
+
+    internal static bool UsesChatMask(bool vanillaGuest, bool officialPeer)
+        => vanillaGuest && !officialPeer;
+
+    private static bool UsesChatMask(PlayerControl viewer)
+        => UsesChatMask(SHRPlayerOptions.IsVanillaGuest(viewer), viewer != null
+            && SNRProtocolCompatibility.IsOfficialPeer(viewer.PlayerId));
 
     internal static string FormatAnnouncementText(string text)
         => "\n" + text.Trim('\r', '\n') + "\n";
@@ -96,7 +104,7 @@ public static class SHRMeetingChat
             plainNames = true;
             foreach (var viewer in PlayerControl.AllPlayerControls)
             {
-                if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
+                if (!UsesChatMask(viewer)) continue;
                 int id = AmongUsClient.Instance.GetClientIdFromCharacter(viewer);
                 if (id < 0) continue;
                 using var batch = new SHRGameDataBatch(AmongUsClient.Instance, id, SendOption.None);
@@ -125,7 +133,7 @@ public static class SHRMeetingChat
         if (!Active || !Ready || SHRBalancerMeeting.Active) return;
         foreach (var viewer in PlayerControl.AllPlayerControls)
         {
-            if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
+            if (!UsesChatMask(viewer)) continue;
             SendStates(viewer, PlayerControl.AllPlayerControls.ToArray(), hide: true);
         }
     }
@@ -140,7 +148,7 @@ public static class SHRMeetingChat
         if (!restore || !sendStates || SHRAntiBlackout.Active) return;
         foreach (var viewer in PlayerControl.AllPlayerControls)
         {
-            if (!SHRPlayerOptions.IsVanillaGuest(viewer)) continue;
+            if (!UsesChatMask(viewer)) continue;
             SendStates(viewer, PlayerControl.AllPlayerControls.ToArray(), hide: false);
         }
     }
@@ -230,7 +238,7 @@ public static class SHRMeetingChat
         try
         {
             var role = overrideRole ?? GetCurrentViewRole(viewer, subject);
-            if (hide && HideSpeaker(viewer.Data.IsDead, dead, viewer.PlayerId == subject.PlayerId)) data.IsDead = true;
+            if (hide && UsesChatMask(viewer) && HideSpeaker(viewer.Data.IsDead, dead, viewer.PlayerId == subject.PlayerId)) data.IsDead = true;
             if (!overrideDead.HasValue && SHRReviveSync.IsRestoring(subject, viewer)) data.IsDead = true;
             if (overrideDead.HasValue) data.IsDead = overrideDead.Value;
             data.Role = RoleManager.Instance.GetRole(role);
@@ -323,7 +331,7 @@ public static class SHRMeetingChat
         if (!Active || !Ready || speaker.Data.IsDead) return;
         foreach (var viewer in PlayerControl.AllPlayerControls)
         {
-            if (!SHRPlayerOptions.IsVanillaGuest(viewer) || viewer == speaker || viewer.Data.IsDead) continue;
+            if (!UsesChatMask(viewer) || viewer == speaker || viewer.Data.IsDead) continue;
             int id = AmongUsClient.Instance.GetClientIdFromCharacter(viewer);
             if (id < 0) continue;
             var writer = MessageWriter.Get(SendOption.Reliable);

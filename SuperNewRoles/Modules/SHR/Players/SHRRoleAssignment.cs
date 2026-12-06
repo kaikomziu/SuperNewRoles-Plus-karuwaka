@@ -7,6 +7,7 @@ using HarmonyLib;
 using Hazel;
 using InnerNet;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Modules.Compatibility;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles;
 
@@ -14,6 +15,16 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRRoleAssignment
 {
+    internal enum InitialRolePhase { ModdedPreparation, OfficialAssignment, NativeAssignment }
+
+    internal static bool ShouldSendInitialTable(InitialRolePhase phase, bool nativeControls, bool officialPeer)
+        => phase switch
+        {
+            InitialRolePhase.ModdedPreparation => !nativeControls && !officialPeer,
+            InitialRolePhase.OfficialAssignment => !nativeControls && officialPeer,
+            InitialRolePhase.NativeAssignment => nativeControls,
+            _ => false
+        };
     private static readonly Dictionary<byte, RoleTypes> VanillaRoles = new();
     private static readonly Dictionary<byte, ExPlayerControl> PendingChanges = new();
     private static int assignmentGeneration;
@@ -57,8 +68,7 @@ public static class SHRRoleAssignment
     }
 
     private static bool IsUnmodded(PlayerControl player)
-        => !SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
-            || string.IsNullOrEmpty(version);
+        => SHRPlayerOptions.IsVanillaGuest(player);
 
     internal static RoleTypes GetViewRole(RoleId customRole, RoleTypes vanillaRole, bool isSelf,
         bool unmoddedSubject, RoleId viewerRole, bool unmoddedViewer, bool subjectIsImpostor)
@@ -78,7 +88,7 @@ public static class SHRRoleAssignment
     {
         foreach (var player in PlayerControl.AllPlayerControls)
             if (player?.Data?.Role != null) VanillaRoles[player.PlayerId] = player.Data.Role.Role;
-        SendTables(unmodded: false);
+        SendTables(InitialRolePhase.ModdedPreparation);
     }
 
     internal static void RefreshChangedRole(ExPlayerControl subject, bool refreshOptions = true)
@@ -134,13 +144,15 @@ public static class SHRRoleAssignment
     {
         try
         {
-            SendTables(unmodded: true);
+            SendTables(InitialRolePhase.OfficialAssignment);
+            SendTables(InitialRolePhase.NativeAssignment);
         }
         finally { Capturing = false; }
     }
 
-    private static void SendTables(bool unmodded)
+    private static void SendTables(InitialRolePhase phase)
     {
+        bool unmodded = phase == InitialRolePhase.NativeAssignment;
         var client = AmongUsClient.Instance;
         if (!Capturing || client == null || !client.AmHost) return;
         var players = PlayerControl.AllPlayerControls.ToArray()
@@ -156,11 +168,12 @@ public static class SHRRoleAssignment
         }
         foreach (var viewer in players)
         {
-            if (viewer.AmOwner || IsUnmodded(viewer) != unmodded) continue;
+            if (viewer.AmOwner || !ShouldSendInitialTable(phase, IsUnmodded(viewer),
+                SNRProtocolCompatibility.IsOfficialPeer(viewer.PlayerId))) continue;
             int viewerId = client.GetClientIdFromCharacter(viewer);
             if (viewerId < 0) continue;
             RoleId viewerRole = ((ExPlayerControl)viewer)?.Role ?? RoleId.None;
-            Logger.Info($"Initial assignment viewer={viewer.PlayerId} name={viewer.Data.PlayerName} color={viewer.Data.DefaultOutfit.ColorId} platform={client.GetClientFromCharacter(viewer)?.PlatformData?.Platform} unmodded={unmodded}", "SHR.Assign");
+            Logger.Info($"Initial assignment viewer={viewer.PlayerId} name={viewer.Data.PlayerName} color={viewer.Data.DefaultOutfit.ColorId} platform={client.GetClientFromCharacter(viewer)?.PlatformData?.Platform} unmodded={unmodded} phase={phase}", "SHR.Assign");
             if (unmodded && !sharedPreparation) PrepareInitialIntro(viewer, players);
             MessageWriter writer = null;
             int count = 0;

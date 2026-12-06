@@ -11,6 +11,7 @@ using HarmonyLib;
 using InnerNet;
 using SuperNewRoles.CustomOptions;
 using SuperNewRoles.CustomOptions.Categories;
+using SuperNewRoles.Modules.Compatibility;
 using SuperNewRoles.Roles;
 using UnityEngine;
 namespace SuperNewRoles.Modules;
@@ -161,7 +162,7 @@ public static class CustomOptionManager
             return;
 
         Logger.Info("RpcSyncOptionsAll");
-        ApplySyncedOptions(CustomOptions, options, resetToDefault);
+        ApplySyncedOptions(CustomOptions, SNRProtocolCompatibility.ReadOfficialOptions(options), resetToDefault);
     }
 
     internal static bool ShouldIgnoreIncomingOptionSync()

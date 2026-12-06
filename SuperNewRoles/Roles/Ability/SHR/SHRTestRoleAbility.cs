@@ -49,11 +49,7 @@ public sealed class SHRTestRoleAbility : AbilityBase
         => !isOwner && !hasSnr;
 
     private static bool NeedsVanillaControls(ExPlayerControl player)
-    {
-        bool hasSnr = SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
-            && !string.IsNullOrEmpty(version);
-        return NeedsVanillaControls(player.AmOwner, hasSnr);
-    }
+        => SHRPlayerOptions.IsVanillaGuest(player.Player);
 
     public static void AttachIfSupported(ExPlayerControl player)
     {

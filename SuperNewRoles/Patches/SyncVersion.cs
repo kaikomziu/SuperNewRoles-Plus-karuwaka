@@ -45,12 +45,16 @@ public static class SyncVersion
         int BroadcastVersion,
         bool BroadcastPresent,
         string AmongUsDisplayVersion,
-        bool DisplayVersionPresent);
+        bool DisplayVersionPresent,
+        string FullHash,
+        string FullRpcMap);
 
     public static class VersionData
     {
         public static Dictionary<byte, SyncErrorType> IsError { get; } = new();
         public static Dictionary<byte, string> VersionMap { get; } = new();
+        public static Dictionary<byte, string> FullHashByPlayer { get; } = new();
+        public static Dictionary<byte, string> FullRpcMapByPlayer { get; } = new();
         /// <summary>各プレイヤーが報告した RpcMap ハッシュ（再同期・ホスト比較用）</summary>
         public static Dictionary<byte, string> RpcMapByPlayer { get; } = new();
         /// <summary>各プレイヤーが報告した Among Us バニラ GetBroadcastVersion()</summary>
@@ -72,6 +76,8 @@ public static class SyncVersion
         {
             IsError.Clear();
             VersionMap.Clear();
+            FullHashByPlayer.Clear();
+            FullRpcMapByPlayer.Clear();
             RpcMapByPlayer.Clear();
             AmongUsBroadcastByPlayer.Clear();
             AmongUsDisplayVersionByPlayer.Clear();
@@ -88,6 +94,8 @@ public static class SyncVersion
         string hash = ModHelpers.HashMD5(bytes);
         string rpcMap = GenerateRpcMap();
         VersionData.Initialize(hash, rpcMap);
+        SNRProtocolCompatibility.Initialize(VersionInfo.CompatibilityVersion, CustomRPCManager.RpcMethods
+            .ToDictionary(entry => entry.Key, entry => CustomRPCManager.GetStableMethodSignature(entry.Value)));
         Logger.Info($"CurrentRpcMap: {VersionData.CurrentRpcMap}");
     }
     private static string GenerateRpcMap()
@@ -140,7 +148,15 @@ public static class SyncVersion
         int broadcastVersion = broadcastPresent ? reader.ReadInt32() : 0;
         bool displayVersionPresent = reader.Position < reader.Length;
         string amongUsDisplayVersion = displayVersionPresent ? reader.ReadString() : string.Empty;
-        return new SyncVersionPayload(playerId, version, hash, rpcMap, broadcastVersion, broadcastPresent, amongUsDisplayVersion, displayVersionPresent);
+        string fullHash = string.Empty;
+        string fullRpcMap = string.Empty;
+        if (reader.Position < reader.Length && reader.ReadString() == SNRProtocolCompatibility.ExtensionMarker)
+        {
+            if (reader.Position < reader.Length) fullHash = reader.ReadString();
+            if (reader.Position < reader.Length) fullRpcMap = reader.ReadString();
+        }
+        return new SyncVersionPayload(playerId, version, hash, rpcMap, broadcastVersion, broadcastPresent,
+            amongUsDisplayVersion, displayVersionPresent, fullHash, fullRpcMap);
     }
 
     private static void ApplyPayloadToVersionData(SyncVersionPayload p)
@@ -148,6 +164,16 @@ public static class SyncVersion
         VersionData.VersionMap[p.PlayerId] = p.Version;
         VersionData.RpcMapByPlayer[p.PlayerId] = p.RpcMap;
         VersionData.HashByPlayer[p.PlayerId] = p.Hash;
+        if (!string.IsNullOrEmpty(p.FullRpcMap) && !string.IsNullOrEmpty(p.FullHash))
+        {
+            VersionData.FullHashByPlayer[p.PlayerId] = p.FullHash;
+            VersionData.FullRpcMapByPlayer[p.PlayerId] = p.FullRpcMap;
+        }
+        else
+        {
+            VersionData.FullHashByPlayer.Remove(p.PlayerId);
+            VersionData.FullRpcMapByPlayer.Remove(p.PlayerId);
+        }
         if (p.BroadcastPresent)
             VersionData.AmongUsBroadcastByPlayer[p.PlayerId] = p.BroadcastVersion;
         else
@@ -172,9 +198,14 @@ public static class SyncVersion
     }
 
     private static SyncErrorType ValidateSyncPayload(SyncVersionPayload data)
-        => ValidateCompatibility(VersionInfo.VersionString, data.Version, VersionData.CurrentHash, data.Hash,
-            VersionData.CurrentRpcMap, data.RpcMap, !data.BroadcastPresent
-                || Statics.AreAmongUsBroadcastVersionsCompatible(LocalBroadcastVersion, data.BroadcastVersion));
+    {
+        bool amongUsCompatible = !data.BroadcastPresent
+            || Statics.AreAmongUsBroadcastVersionsCompatible(LocalBroadcastVersion, data.BroadcastVersion);
+        return SNRProtocolCompatibility.Validate(SNRProtocolCompatibility.Current, data.Version, data.Hash, data.RpcMap,
+                data.FullRpcMap, VersionData.CurrentRpcMap, amongUsCompatible)
+            ?? ValidateCompatibility(VersionInfo.VersionString, data.Version, VersionData.CurrentHash, data.Hash,
+                VersionData.CurrentRpcMap, data.RpcMap, amongUsCompatible);
+    }
 
     internal static SyncErrorType ValidateCompatibility(string localVersion, string remoteVersion,
         string localHash, string remoteHash, string localRpcMap, string remoteRpcMap, bool amongUsCompatible)
@@ -220,9 +251,15 @@ public static class SyncVersion
         if (PlayerControl.LocalPlayer == null) return;
         byte localId = PlayerControl.LocalPlayer.PlayerId;
         string auDisplay = GetAmongUsDisplayVersion();
-        VersionData.VersionMap[localId] = VersionInfo.VersionString;
-        VersionData.RpcMapByPlayer[localId] = VersionData.CurrentRpcMap;
-        VersionData.HashByPlayer[localId] = VersionData.CurrentHash;
+        var advertisement = SNRProtocolCompatibility.Advertisement(SNRProtocolCompatibility.Current,
+            VersionInfo.CompatibilityVersion, VersionData.CurrentHash, VersionData.CurrentRpcMap);
+        string advertisedHash = advertisement.Hash;
+        string advertisedRpcMap = advertisement.RpcMap;
+        VersionData.VersionMap[localId] = VersionInfo.CompatibilityVersion;
+        VersionData.RpcMapByPlayer[localId] = advertisedRpcMap;
+        VersionData.HashByPlayer[localId] = advertisedHash;
+        VersionData.FullHashByPlayer[localId] = VersionData.CurrentHash;
+        VersionData.FullRpcMapByPlayer[localId] = VersionData.CurrentRpcMap;
         VersionData.AmongUsBroadcastByPlayer[localId] = LocalBroadcastVersion;
         VersionData.AmongUsDisplayVersionByPlayer[localId] = auDisplay;
         VersionData.IsError[localId] = SyncErrorType.NotMismatch;
@@ -230,10 +267,13 @@ public static class SyncVersion
         MessageWriter writer = AmongUsClient.Instance.StartRpcImmediately(PlayerControl.LocalPlayer.NetId, (byte)CustomRPCManager.SNRSyncVersionRpc, SendOption.Reliable, -1);
         writer.Write(localId);
         writer.Write(VersionInfo.CompatibilityVersion);
-        writer.Write(VersionData.CurrentHash);
-        writer.Write(VersionData.CurrentRpcMap);
+        writer.Write(advertisedHash);
+        writer.Write(advertisedRpcMap);
         writer.Write(LocalBroadcastVersion);
         writer.Write(auDisplay);
+        writer.Write(SNRProtocolCompatibility.ExtensionMarker);
+        writer.Write(VersionData.CurrentHash);
+        writer.Write(VersionData.CurrentRpcMap);
         AmongUsClient.Instance.FinishRpcImmediately(writer);
     }
 
@@ -293,15 +333,19 @@ public static class SyncVersion
             return true;
         if (!VersionData.RpcMapByPlayer.TryGetValue(hostId, out string hostRpc) || string.IsNullOrEmpty(hostRpc))
             return false;
-        if (VersionData.CurrentRpcMap != hostRpc)
-            return true;
         if (!VersionData.HashByPlayer.TryGetValue(hostId, out string hostHash) || string.IsNullOrEmpty(hostHash))
             return false;
+        bool amongUsCompatible = !VersionData.AmongUsBroadcastByPlayer.TryGetValue(hostId, out int hostAu)
+            || Statics.AreAmongUsBroadcastVersionsCompatible(LocalBroadcastVersion, hostAu);
+        VersionData.FullRpcMapByPlayer.TryGetValue(hostId, out string fullRpcMap);
+        if (SNRProtocolCompatibility.Validate(SNRProtocolCompatibility.Current, hostSnr, hostHash, hostRpc,
+            fullRpcMap, VersionData.CurrentRpcMap, amongUsCompatible) is { } compatibility)
+            return compatibility != SyncErrorType.NotMismatch;
+        if (VersionData.CurrentRpcMap != hostRpc)
+            return true;
         if (VersionData.CurrentHash != hostHash)
             return true;
-        if (!VersionData.AmongUsBroadcastByPlayer.TryGetValue(hostId, out int hostAu))
-            return false;
-        if (!Statics.AreAmongUsBroadcastVersionsCompatible(LocalBroadcastVersion, hostAu))
+        if (!amongUsCompatible)
             return true;
         return false;
     }
@@ -472,6 +516,8 @@ public static class SyncVersion
             if (clientId != data.Id) return;
 
             byte playerId = data.Character.PlayerId;
+            VersionData.FullHashByPlayer.Remove(playerId);
+            VersionData.FullRpcMapByPlayer.Remove(playerId);
             VersionData.IsError[playerId] = SyncErrorType.NotMismatch;
             VersionData.VersionMap[playerId] = "";
 

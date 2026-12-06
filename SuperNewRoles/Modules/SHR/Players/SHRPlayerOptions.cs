@@ -4,6 +4,7 @@ using AmongUs.InnerNet.GameDataMessages;
 using Hazel;
 using InnerNet;
 using SuperNewRoles.Modules;
+using SuperNewRoles.Modules.Compatibility;
 using SuperNewRoles.Patches;
 using SuperNewRoles.Roles;
 using SuperNewRoles.Roles.Ability;
@@ -35,7 +36,7 @@ public static class SHRPlayerOptions
     internal static bool IsVanillaGuest(PlayerControl player)
         => player != null && !player.AmOwner && player.Data != null && !player.Data.Disconnected
             && (!SyncVersion.VersionData.VersionMap.TryGetValue(player.PlayerId, out string version)
-                || string.IsNullOrEmpty(version));
+                || string.IsNullOrEmpty(version) || SNRProtocolCompatibility.UsesNativeControls(player));
 
     public static float KillCooldown(ExPlayerControl player)
         => player.Role == RoleId.OrientalShaman ? player.GetAbility<OrientalShamanAbility>()?.Data.servantCooldown ?? 0f
