@@ -71,12 +71,15 @@ internal static class SHRUserFiles
     }
 
     internal static float GetFloat(string key, float fallback, float min, float max)
-        => Settings().TryGetValue(key, out string value)
+        => SHRModeOptions.TryGet(key, out object option) ? Math.Clamp(Convert.ToSingle(option), min, max)
+        : Settings().TryGetValue(key, out string value)
             && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float result)
             && float.IsFinite(result) ? Math.Clamp(result, min, max) : fallback;
 
     internal static bool GetBool(string key, bool fallback)
     {
+        // ゲーム内の設定（モード設定 > SuperHostRoles）にある項目はそちらを使う
+        if (SHRModeOptions.TryGet(key, out object option)) return (bool)option;
         if (!Settings().TryGetValue(key, out string value)) return fallback;
         return value.ToLowerInvariant() switch
         {
@@ -111,11 +114,16 @@ internal static class SHRUserFiles
                 omikuji.txt  … /omikuji の結果。1行に1つ
                 8ball.txt    … /8ball の答え。1行に1つ
                 settings.txt … 数値やオン・オフの設定
+                moderators.txt … モデレーターのフレンドコード（/start などをホストの代わりに使える）
+                ban.txt … BAN したフレンドコード（入ってきたら自動でキック）
+                ngwords.txt … NGワード（言った人に警告、何回も言うとキック）
+                memo.txt … /memo で書いたメモ
                 """);
             Write(RulesFile, "この部屋のルール\n・なしなし10\n・暴言禁止\n");
             Write(WelcomeFile, "# 参加時のようこそメッセージの最後に足す文（空なら何も足さない）\nはじめての人は /yougo はじめて で遊び方を確認できます。\n");
             Write(QuizFile, "# 問題|答え|別の答え|…\n" + string.Join("\n", SHRExtras.DefaultQuizzes.Select(q => q.Question + "|" + string.Join("|", q.Answers))) + "\n");
             Write(GlossaryFile, "# 用語|別名,別名|説明\n" + string.Join("\n", SHRGlossary.DefaultTerms.Select(t => t.Name + "|" + string.Join(",", t.Aliases) + "|" + t.Text.Replace("\n", "\\n"))) + "\n");
+            Write(SHRModerators.FileName, "# モデレーターのフレンドコードを1行に1つ（ゲーム内で /mod add 色 でも追加できます）\n# 例: abcdef#1234\n");
             Write(OmikujiFile, "大吉\n中吉\n小吉\n吉\n末吉\n凶\n大凶\nインポスター吉\n");
             Write(EightBallFile, string.Join("\n", ModTranslation.GetString("SHR.Fun.EightBallAnswers").Split('|')) + "\n");
             Write(SettingsFile, """
@@ -136,6 +144,14 @@ internal static class SHRUserFiles
                 AnnounceTeamCounts=on
                 # 試合後に成績を出すか
                 GameSummary=on
+                # この人数がそろったら自動で開始（0 でオフ、2〜15）
+                AutoStartPlayers=0
+                # 自動開始までの秒数（5〜120）
+                AutoStartSeconds=15
+                # NGワードを何回言ったらキックするか（1〜20）
+                NgWordKickCount=3
+                # GM（ホストは配役されず、開始時から幽霊で観戦する）。ロビーで /gm でも切り替えられる
+                HostIsGM=off
                 # 未導入の人の名前欄に役職ナビ・クールダウン・会議中の陣営人数を出すか
                 AbilityGuide=on
                 # /quiz と /vote の制限時間（秒、10〜600）

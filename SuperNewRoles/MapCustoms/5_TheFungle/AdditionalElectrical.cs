@@ -15,7 +15,7 @@ public static class FungleAdditionalElectrical
     public static void CreateElectrical()
     {
         if (!MapCustomHandler.IsMapCustom(MapCustomHandler.MapCustomId.TheFungle) ||
-            !MapEditSettingsOptions.TheFunglePowerOutageSabotage)
+            !MapEditSettingsOptions.TheFunglePowerOutageSabotage || SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles) /* SHR では MOD なしの人と船の状態がずれるので使わない */)
         {
             // ログを削除（頻繁な出力を避けるため）
             return;
@@ -147,7 +147,7 @@ public static class FungleAdditionalElectrical
         public static void Postfix(MapBehaviour __instance)
         {
             if (!MapCustomHandler.IsMapCustom(MapCustomHandler.MapCustomId.TheFungle) ||
-                !MapEditSettingsOptions.TheFunglePowerOutageSabotage)
+                !MapEditSettingsOptions.TheFunglePowerOutageSabotage || SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles) /* SHR では MOD なしの人と船の状態がずれるので使わない */)
                 return;
 
             MapLoader.LoadMap(MapNames.Airship, (ship) =>

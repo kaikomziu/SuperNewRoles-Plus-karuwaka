@@ -87,7 +87,7 @@ internal static class SHRAbilityGuide
         foreach (var player in ExPlayerControl.ExPlayerControls)
         {
             if (player?.Data == null || player.Data.Disconnected || !player.IsAlive()) continue;
-            if (player.IsImpostor()) impostor++;
+            if ((player.roleBase?.AssignedTeam == SuperNewRoles.Roles.AssignedTeamType.Impostor || player.IsImpostor())) impostor++;
             else if (player.IsNeutral()) neutral++;
             else crew++;
         }

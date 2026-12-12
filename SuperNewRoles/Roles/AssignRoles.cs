@@ -291,6 +291,8 @@ public static class AssignRoles
         List<PlayerControl> targetPlayers = new();
         foreach (PlayerControl player in PlayerControl.AllPlayerControls)
         {
+            // GM（観戦するホスト）は配役の時点で死亡扱いなので、役職を割り当てない
+            if (player.Data.IsDead) continue;
             if (player.Data.Role.IsSimpleRole && player.Data.Role.IsImpostor == isImpostor && (isImpostor || ((ExPlayerControl)player).Role is RoleId.Crewmate or RoleId.None))
                 targetPlayers.Add(player);
         }

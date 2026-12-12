@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using InnerNet;
+using UnityEngine;
 using SuperNewRoles.HelpMenus;
 using SuperNewRoles.Modules;
 using SuperNewRoles.Roles;
@@ -14,7 +15,7 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
@@ -54,7 +55,16 @@ public static class SHRChatCommands
             "/version" or "/v" => Command.Version,
             "/allroles" or "/ar" => Command.AllRoles,
             "/getsettings" or "/gs" => Command.Settings,
-            "/winners" or "/w" => Command.Winners,
+            "/winners" or "/w" or "/lastresult" or "/lr" or "/前回" => Command.Winners,
+            "/death" or "/死因" => Command.Death,
+            "/ws" or "/whisper" or "/ささやき" => Command.Whisper,
+            "/kcount" or "/kc" or "/残り" => Command.KillCount,
+            "/ready" or "/準備" => Command.Ready,
+            "/ok" => Command.Ok,
+            "/afk" => Command.Afk,
+            "/mv" or "/meetingvote" => Command.MeetingVote,
+            "/title" or "/称号" => Command.Title,
+            "/site" or "/web" or "/サイト" or "/実績" => Command.Site,
             "/t" or "/template" => Command.Template,
             "/say" => Command.Say,
             "/m" or "/myrole" => Command.MyRole,
@@ -70,13 +80,30 @@ public static class SHRChatCommands
             "/players" or "/pl" => Command.Players,
             "/quiz" or "/クイズ" => Command.Quiz,
             "/c" or "/deco" or "/装飾" => Command.Deco,
+            "/tp" or "/tpin" or "/tpout" => Command.Teleport,
+            "/tutorial" or "/tuto" or "/チュートリアル" or "/kinamo" or "/近アモ" => Command.Tutorial,
+            "/rename" or "/rn" or "/名前" => Command.Rename,
+            "/mod" or "/moderator" or "/モデレーター" => Command.Moderator,
+            "/start" or "/開始" => Command.Start,
+            "/cancel" or "/stop" => Command.CancelStart,
+            "/kick" or "/キック" => Command.Kick,
+            "/gm" => Command.GameMaster,
+            "/ban" => Command.Ban,
+            "/unban" => Command.Unban,
+            "/stats" or "/戦績" => Command.Stats,
+            "/roulette" or "/ルーレット" => Command.Roulette,
+            // スラッシュを付け忘れた「memo ～」もメモとして扱い、みんなに見せない
+            "/memo" or "/メモ" or "/めも" or "memo" or "メモ" or "めも" => Command.Memo,
+            "/ic" or "/impchat" => Command.ImpostorChat,
+            "/jc" or "/jackalchat" => Command.JackalChat,
             "/vote" or "/投票" => Command.Vote,
+            "/edit" or "/編集" => Command.Edit,
             _ => Command.None,
         };
     }
 
     internal static bool IsCommand(string text) => Parse(text, out _) != Command.None;
-    internal static bool IsAllowed(Command command, bool host) => command is not (Command.Say or Command.Vote) || host;
+    internal static bool IsAllowed(Command command, bool host) => command is not (Command.Say or Command.Vote or Command.Start or Command.CancelStart or Command.Kick or Command.Ban or Command.Unban or Command.Ready or Command.MeetingVote or Command.Edit) || host;
 
     internal static bool IsEnabled(bool supported, bool hidden, bool availableOnMap, int count, int percentage)
         => supported && !hidden && availableOnMap && count > 0 && percentage > 0;
@@ -91,11 +118,33 @@ public static class SHRChatCommands
             .Append($"<size=100%><b>{heading}</b></size>\n");
         foreach (var line in lines.Skip(firstCommand))
         {
+            if (string.IsNullOrWhiteSpace(line)) continue;
             int colon = line.IndexOf(':');
-            result.Append(colon < 0 ? line : $"<color=#4d4398><size=80%>{line[..colon]}</size></color> : \n{line[(colon + 1)..].TrimStart()}")
+            if (colon < 0 || !line.StartsWith('/'))
+            {
+                // 見出し・説明行
+                result.Append($"<size=90%><b><color=#b8860b>{line}</color></b></size>\n\n");
+                continue;
+            }
+            string color = CommandColor(line[..colon]);
+            result.Append($"<color={color}><size=80%><b>{line[..colon]}</b></size></color> : \n{line[(colon + 1)..].TrimStart()}")
                 .Append("\n\n");
         }
         return result.Append(Separator).Append("</size></align>").ToString();
+    }
+
+    // /cmd の色分け（チャットの背景が白なので濃いめの色）
+    private static string CommandColor(string usage)
+    {
+        string name = usage.Split(' ', '(', '[')[0].ToLowerInvariant();
+        return name switch
+        {
+            "/roulette" or "/stats" or "/8ball" or "/dice" or "/coin" or "/choose" or "/rps" or "/omikuji" or "/quiz" or "/c" => "#d2691e", // 遊び: オレンジ
+            "/ban" or "/unban" or "/edit" or "/memo" or "/gm" or "/mod" or "/start" or "/cancel" or "/kick" or "/rename" or "/rules" or "/players" or "/vote" or "/say" or "/kf" or "/tp" or "/t" or "/template" => "#2e8b57", // 部屋運営: 緑
+            "/h" or "/n" or "/r" or "/l" => "#8a2be2", // TOH系: 紫
+            "/tutorial" or "/yougo" or "/ri" or "/roleinfo" or "/gr" or "/getinroles" or "/m" or "/myrole" or "/ar" => "#1e64c8", // 役職・解説: 青
+            _ => "#4d4398",
+        };
     }
 
     internal static string FormatRoleTitle(string coloredName)
@@ -114,7 +163,7 @@ public static class SHRChatCommands
         var command = Parse(text, out string argument);
         // 会議中に全役職の説明を流すと画面が埋まるので、/ar だけは会議中に使えない
         if (command == Command.AllRoles && InMeeting) return;
-        if (!IsAllowed(command, source.AmOwner))
+        if (!IsAllowed(command, SHRModerators.IsModerator(source)))
         {
             Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Commands.HostOnly"));
             return;
@@ -180,8 +229,110 @@ public static class SHRChatCommands
             case Command.Omikuji:
                 AnnounceToAll(source, source.Data.PlayerName + " のおみくじ → <size=150%>" + Pick(SHRUserFiles.Lines(SHRUserFiles.OmikujiFile) is { Length: > 0 } o ? o : OmikujiResults) + "</size>");
                 break;
+            case Command.Edit:
+                Reply(source, CommanderTitle, SHRFileEditor.Handle(source, argument));
+                break;
             case Command.Rules:
                 Reply(source, CommanderTitle, ReadRules());
+                break;
+            case Command.Tutorial:
+                Reply(source, CommanderTitle, SHRTutorial.Get(text, argument));
+                break;
+            case Command.Moderator:
+                Reply(source, CommanderTitle, SHRModerators.Handle(source, argument));
+                break;
+            case Command.Start:
+                if (AmongUsClient.Instance.GameState != InnerNetClient.GameStates.Joined || GameStartManager.Instance == null)
+                    Reply(source, CommanderTitle, "/start はロビーでだけ使えます。");
+                else
+                {
+                    AnnounceToAll($"{source.Data.PlayerName} がゲームを開始しました");
+                    GameStartManager.Instance.BeginGame();
+                }
+                break;
+            case Command.CancelStart:
+                if (SHRRoomTools.CancelAutoStart())
+                    AnnounceToAll($"{source.Data.PlayerName} が自動開始を取り消しました");
+                if (GameStartManager.Instance != null && AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Joined)
+                {
+                    GameStartManager.Instance.ResetStartState();
+                    AnnounceToAll($"{source.Data.PlayerName} が開始を取り消しました");
+                }
+                break;
+            case Command.Ban:
+            case Command.Unban:
+                if (SHRRoomTools.Ban(source, argument, command == Command.Unban) is { } banReply) Reply(source, CommanderTitle, banReply);
+                break;
+            case Command.Stats:
+                if (argument.Trim().Equals("reset", StringComparison.OrdinalIgnoreCase) && !source.AmOwner)
+                    Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Commands.HostOnly"));
+                else Reply(source, CommanderTitle, SHRRoomTools.StatsText(argument));
+                break;
+            case Command.Roulette:
+                SHRRoomTools.Roulette(source, argument);
+                break;
+            case Command.Memo:
+                // メモは一人ずつ別々で、書いた本人にだけ見える
+                SHRRoomTools.HideCommandFromOthers(source);
+                Reply(source, CommanderTitle, SHRRoomTools.Memo(source, argument));
+                break;
+            case Command.Death:
+                SHRMoreTools.DeathCommand(source);
+                break;
+            case Command.Whisper:
+                SHRMoreTools.Whisper(source, argument);
+                break;
+            case Command.KillCount:
+                SHRMoreTools.KillCount(source);
+                break;
+            case Command.Ready:
+                SHRMoreTools.ReadyCheck(source);
+                break;
+            case Command.Ok:
+                SHRMoreTools.ReadyOk(source);
+                break;
+            case Command.Afk:
+                SHRMoreTools.ToggleAfk(source);
+                break;
+            case Command.MeetingVote:
+                SHRMoreTools.MeetingVote(source);
+                break;
+            case Command.Site:
+                // Among Us は https:// が付くと伏せるので、付けずに書く
+                Reply(source, CommanderTitle, "<b>実績・ランキングのサイト</b>\nkaikomziu.github.io/shr-records\n<size=75%>ブラウザのアドレス欄にそのまま打ってね。\nフレンドコードを入れると自分の称号と戦績が見られます。</size>");
+                break;
+            case Command.Title:
+                SHRMoreTools.TitleCommand(source, argument);
+                break;
+            case Command.ImpostorChat:
+            case Command.JackalChat:
+                SHRRoomTools.HideCommandFromOthers(source);
+                SHRRoomTools.TeamChat(source, argument, command == Command.JackalChat);
+                break;
+            case Command.GameMaster:
+                if (!source.AmOwner) Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Commands.HostOnly"));
+                else if (AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Started) Reply(source, CommanderTitle, "/gm はロビーでだけ切り替えられます。");
+                else AnnounceToAll(SHRGameMaster.Toggle(argument));
+                break;
+            case Command.Kick:
+            {
+                var target = SHRModerators.FindByColorOrName(argument);
+                if (target == null || target.AmOwner || (!source.AmOwner && SHRModerators.IsModerator(target)))
+                {
+                    Reply(source, CommanderTitle, "使い方: /kick 番号・色・名前（番号は /players で確認。ホストとモデレーターはキックできません）");
+                    break;
+                }
+                int clientId = AmongUsClient.Instance.GetClientIdFromCharacter(target);
+                if (clientId < 0) break;
+                AnnounceToAll($"{source.Data.PlayerName} が {target.Data.PlayerName} をキックしました");
+                AmongUsClient.Instance.KickPlayer(clientId, false);
+                break;
+            }
+            case Command.Rename:
+                Rename(source, argument);
+                break;
+            case Command.Teleport:
+                LobbyTeleport(source, text.TrimStart().Split(new[] { ' ', '\u3000' })[0].ToLowerInvariant(), argument);
                 break;
             case Command.Deco:
                 Deco(source, argument);
@@ -247,6 +398,8 @@ public static class SHRChatCommands
             Reply(source, CommanderTitle, "使い方: /c 本文（<size=150%> <color=#ff0000> <b> <i> <u> <s> などのタグが使えます）\n例: /c <size=200%><color=red>集合！</color></size>");
             return;
         }
+        // マイナスのサイズ（文字が裏返る・巨大化する）は EHR と同じく無効にする
+        argument = Regex.Replace(argument, @"<size=-[^>]*>", "", RegexOptions.IgnoreCase);
         // 大きすぎる文字は画面を埋めるので上限をかける
         string text = Regex.Replace(argument, @"<size=(\d+(?:\.\d+)?)(%?)>", match =>
         {
@@ -258,6 +411,83 @@ public static class SHRChatCommands
         text = Regex.Replace(text, @"</?(align|br|sprite|link|pos|voffset|line-height|page|space|width|margin|indent|rotate)\b[^>]*>", "", RegexOptions.IgnoreCase);
         if (VisibleReplyLength(text) > 120) text = Regex.Replace(text, "<[^>]*>", "")[..120] + "…";
         AnnounceToAll($"<b>{source.Data.PlayerName}</b>\n" + text);
+    }
+
+    // /rename 新しい名前 … ロビーで自分の名前を変える（ホストは /rename 色 名前 で他の人も変えられる）
+    private static void Rename(PlayerControl source, string argument)
+    {
+        if (AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Started)
+        {
+            Reply(source, CommanderTitle, "/rename はロビーでだけ使えます。");
+            return;
+        }
+        PlayerControl target = source;
+        string name = argument.Trim();
+        if (SHRModerators.IsModerator(source))
+        {
+            // ホスト・モデレーターは先頭に色名を付けると、その色の人の名前を変えられる
+            var parts = name.Split(new[] { ' ', '\u3000' }, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2)
+            {
+                var other = PlayerControl.AllPlayerControls.ToArray().FirstOrDefault(p => p?.Data != null && !p.Data.Disconnected
+                    && Palette.GetColorName(p.Data.DefaultOutfit.ColorId).Equals(parts[0], StringComparison.OrdinalIgnoreCase));
+                if (other != null) { target = other; name = parts[1].Trim(); }
+            }
+        }
+        // タグは使わせない（名前欄が壊れるため）、長さはバニラと同じ10文字まで
+        name = Regex.Replace(name, "<[^>]*>", "").Trim();
+        if (name.Length == 0 || name.Length > 10)
+        {
+            Reply(source, CommanderTitle, "使い方: /rename 新しい名前（1〜10文字）" + (SHRModerators.IsModerator(source) ? "\nホスト・モデレーターは /rename 色 名前 で他の人の名前も変えられます" : ""));
+            return;
+        }
+        string old = target.Data.PlayerName;
+        target.RpcSetName(name);
+        AnnounceToAll($"{old} → {name} に名前を変えました");
+    }
+
+    // /tp i（中）・/tp o（外）… ロビーの船の中と外に移動（EHR と同じ座標）
+    private static void LobbyTeleport(PlayerControl source, string commandName, string argument)
+    {
+        if (AmongUsClient.Instance.GameState == InnerNetClient.GameStates.Started)
+        {
+            Reply(source, CommanderTitle, "/tp はロビーでだけ使えます。");
+            return;
+        }
+        string where = commandName == "/tpin" ? "i" : commandName == "/tpout" ? "o" : argument.Trim().ToLowerInvariant();
+        Vector2? position = where switch
+        {
+            "i" or "in" or "中" or "なか" => new Vector2(-0.2f, 1.3f),
+            "o" or "out" or "外" or "そと" => new Vector2(0.1f, 3.8f),
+            _ => null,
+        };
+        if (position == null)
+        {
+            Reply(source, CommanderTitle, "使い方: /tp i（船の中へ） / /tp o（船の外へ）");
+            return;
+        }
+        source.NetTransform.RpcSnapTo(position.Value);
+        // 外に出た人を覚えておき、開始のカウントダウンで中に戻す
+        if (position.Value.y > 3f) OutsidePlayers.Add(source.PlayerId);
+        else OutsidePlayers.Remove(source.PlayerId);
+    }
+
+    internal static readonly HashSet<byte> OutsidePlayers = new();
+
+    /// <summary>開始のカウントダウンが始まったら、外にいる人を船の中に戻す</summary>
+    [HarmonyLib.HarmonyPatch(typeof(GameStartManager), nameof(GameStartManager.BeginGame))]
+    public static class ReturnInsideOnStartPatch
+    {
+        public static void Postfix()
+        {
+            if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost || OutsidePlayers.Count == 0) return;
+            foreach (var player in PlayerControl.AllPlayerControls.ToArray())
+            {
+                if (player?.Data == null || player.Data.Disconnected || !OutsidePlayers.Contains(player.PlayerId)) continue;
+                player.NetTransform.RpcSnapTo(new Vector2(-0.2f, 1.3f));
+            }
+            OutsidePlayers.Clear();
+        }
     }
 
     private static readonly string[] OmikujiResults = { "大吉", "中吉", "小吉", "吉", "末吉", "凶", "大凶", "インポスター吉" };
@@ -304,17 +534,7 @@ public static class SHRChatCommands
     private static string ReadRules() => ReadRulesOrNull() ?? "この部屋のルールは設定されていません（SHRSettings\\rules.txt）。";
 
     // 部屋にいる人と MOD の有無
-    private static string PlayerList()
-    {
-        var lines = new List<string>();
-        foreach (var player in PlayerControl.AllPlayerControls.ToArray())
-        {
-            if (player?.Data == null || player.Data.Disconnected || player.notRealPlayer) continue;
-            string mark = player.AmOwner ? "ホスト" : SHRPlayerOptions.IsVanillaGuest(player) ? "MODなし" : "MODあり";
-            lines.Add($"{player.Data.PlayerName}  <size=70%>[{mark}]</size>");
-        }
-        return $"<size=80%>参加者 {lines.Count}人\n" + string.Join("\n", lines) + "</size>";
-    }
+    private static string PlayerList() => SHRModerators.NumberedList(true);
 
     private static void AnnounceToAll(PlayerControl source, string text) => AnnounceToAll(text);
 
@@ -390,7 +610,7 @@ public static class SHRChatCommands
     }
 
     private static PlayerControl[] Recipients(PlayerControl source, bool personal)
-        => source.AmOwner && !personal ? PlayerControl.AllPlayerControls.ToArray()
+        => SHRModerators.IsModerator(source) && !personal ? PlayerControl.AllPlayerControls.ToArray()
             .Where(player => player?.Data != null && !player.Data.Disconnected && !player.notRealPlayer).ToArray() : new[] { source };
 
     internal static bool TryAllRolesArguments(string argument, out float interval, out bool personal)

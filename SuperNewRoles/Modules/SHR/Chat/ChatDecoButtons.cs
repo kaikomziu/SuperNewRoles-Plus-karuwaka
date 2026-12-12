@@ -29,6 +29,7 @@ internal static class ChatDecoButtons
     };
 
     private static GameObject root;
+    private static bool failed;
     private static int HostCharacterLimit => (int)SHRUserFiles.GetFloat("HostCharacterLimit", 500f, 100f, 1000f);
     private const int DefaultCharacterLimit = 100;
 
@@ -43,9 +44,48 @@ internal static class ChatDecoButtons
             var area = __instance.freeChatField.textArea;
             int limit = AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost ? HostCharacterLimit : DefaultCharacterLimit;
             if (area.characterLimit != limit) area.characterLimit = limit;
-            if (root == null) Create(__instance);
+            if (root == null && !failed)
+            {
+                try { Create(__instance); }
+                catch (Exception error)
+                {
+                    failed = true;
+                    if (root != null) UnityEngine.Object.Destroy(root);
+                    root = null;
+                    Logger.Error($"ChatDecoButtons create failed: {error}");
+                }
+            }
             if (root != null)
                 root.SetActive(__instance.IsOpenOrOpening && __instance.freeChatField.gameObject.activeInHierarchy);
+        }
+    }
+
+    // バニラは < > などの記号をチャット欄で弾くので、チャット欄だけ制御文字以外を全部通す（EHR などと同じ方法）
+    [HarmonyPatch(typeof(TextBoxTMP), nameof(TextBoxTMP.IsCharAllowed))]
+    public static class AllowSymbolsPatch
+    {
+        public static bool Prefix(TextBoxTMP __instance, char i, ref bool __result)
+        {
+            var chat = HudManager.InstanceExists ? HudManager.Instance.Chat : null;
+            if (chat == null || chat.freeChatField == null || __instance != chat.freeChatField.textArea) return true;
+            if (!string.IsNullOrEmpty(Input.compositionString)) { __result = true; return false; }
+            __result = i is not ('\b' or '\r' or '[');
+            return false;
+        }
+    }
+
+    // 文字数の表示を本当の上限に合わせる（バニラは常に /100 と出る）。EHR と同じ方法
+    [HarmonyPatch(typeof(FreeChatInputField), nameof(FreeChatInputField.UpdateCharCount))]
+    public static class CharCountPatch
+    {
+        public static void Postfix(FreeChatInputField __instance)
+        {
+            if (__instance?.textArea == null || __instance.charCountText == null) return;
+            int length = __instance.textArea.text.Length;
+            int limit = __instance.textArea.characterLimit;
+            __instance.charCountText.SetText($"{length}/{limit}");
+            __instance.charCountText.enableWordWrapping = false;
+            __instance.charCountText.color = length >= limit ? Color.red : length >= limit * 0.8f ? new Color(0.8f, 0.6f, 0f) : Color.black;
         }
     }
 
@@ -79,16 +119,23 @@ internal static class ChatDecoButtons
                 backgroundObject.transform.localScale = new Vector3(0.5f / spriteSize.x, 0.35f / spriteSize.y, 1f);
 
             // 文字
-            var labelObject = new GameObject("Label") { layer = 5 };
-            labelObject.transform.SetParent(button.transform, false);
-            labelObject.transform.localPosition = new Vector3(0f, 0f, -0.1f);
-            var label = labelObject.AddComponent<TextMeshPro>();
-            label.font = sourceText.font;
-            label.fontSize = 1.6f;
+            var label = UnityEngine.Object.Instantiate(sourceText, button.transform);
+            label.name = "Label";
+            label.transform.localPosition = new Vector3(0f, 0f, -0.1f);
+            label.transform.localScale = Vector3.one;
+            label.enableWordWrapping = false;
+            label.fontSize = label.fontSizeMin = label.fontSizeMax = 1.6f;
+            label.enableAutoSizing = false;
             label.alignment = TextAlignmentOptions.Center;
             label.color = deco.LabelColor;
             label.text = deco.Label;
+            label.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             label.rectTransform.sizeDelta = new Vector2(0.5f, 0.35f);
+            label.rectTransform.anchoredPosition = Vector2.zero;
+            label.transform.localPosition = new Vector3(0f, 0f, -0.1f);
+            label.horizontalAlignment = HorizontalAlignmentOptions.Center;
+            label.verticalAlignment = VerticalAlignmentOptions.Middle;
 
             var collider = button.AddComponent<BoxCollider2D>();
             collider.size = new Vector2(0.5f, 0.35f);
@@ -113,5 +160,6 @@ internal static class ChatDecoButtons
         string result = deco.Open + body + deco.Close;
         if (shr) result = "/c " + result;
         area.SetText(result, "");
+        area.GiveFocus();
     }
 }

@@ -113,7 +113,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
     private void Send(bool reset = false)
     {
         if (Player?.Data == null || Player.Data.Disconnected) return;
-        lastLight = SHRMadKillerSupport.LightFraction();
+        lastLight = SHRMadKillerSupport.LightStep();
         SHRPlayerOptions.Send(Player.Player, abilityCooldown: InputCooldown, resetAbility: reset && Player.IsAlive());
     }
 
@@ -131,7 +131,7 @@ public sealed class SHRCrewBoostAbility : AbilityBase
             if (Player.Role is RoleId.EvilScientist or RoleId.NiceScientist) Player.GetAbility<InvisibleAbility>()?.RpcSetInvisible(Player, false);
             Send(reset: true);
         }
-        else if (timer.Active && Player.Role == RoleId.Lighter && Math.Abs(SHRMadKillerSupport.LightFraction() - lastLight) >= 0.01f) Send();
+        else if (timer.Active && Player.Role == RoleId.Lighter && Math.Abs(SHRMadKillerSupport.LightStep() - lastLight) >= 0.05f) Send();
     }
 
     private void Stop()

@@ -19,6 +19,13 @@ public static class SHRMadKillerSupport
         => ShipStatus.Instance != null && ShipStatus.Instance.Systems.TryGetValue(SystemTypes.Electrical, out var system)
             && system.TryCast<SwitchSystem>() is { } lights ? lights.Value / 255f : 1f;
 
+    /// <summary>
+    /// 視界の送り直しを決めるための明るさ（10段階に丸める）。
+    /// 停電の開始・終了で明るさは毎フレーム少しずつ変わるので、そのまま比べると対象者全員に毎フレーム設定を送ってしまい、
+    /// 送信が多すぎてサーバーに Hacking で切断されていた。
+    /// </summary>
+    internal static float LightStep() => (float)System.Math.Round(LightFraction() * 10f) / 10f;
+
     internal static bool CanIdentify(bool awakened, bool hideBeforePromotion)
         => awakened || !hideBeforePromotion;
 
@@ -81,7 +88,7 @@ public static class SHRMadKillerSupport
                 || viewerEx.GetAbility<SHRHackerMadmateAbility>() != null)
                 && ShipStatus.Instance != null)
             {
-                var state = (viewer, LightFraction(), viewerEx.GetAbility<MadKillerAbility>()?.IsAwakened == true, viewerEx.HasImpostorVision());
+                var state = (viewer, LightStep(), viewerEx.GetAbility<MadKillerAbility>()?.IsAwakened == true, viewerEx.HasImpostorVision());
                 if (!Options.TryGetValue(viewer.PlayerId, out var old) || old != state)
                 {
                     Options[viewer.PlayerId] = state;

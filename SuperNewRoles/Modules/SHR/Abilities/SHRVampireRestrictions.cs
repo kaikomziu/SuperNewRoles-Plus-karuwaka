@@ -68,7 +68,7 @@ public static class SHRVampireRestrictions
             bool available = inGame && player.IsAlive() && !viewer.inVent;
             if (available && player.Role == RoleId.VampireDependent && Vampire.VampireDependentHasReverseVision)
             {
-                var light = (viewer, SHRMadKillerSupport.LightFraction());
+                var light = (viewer, SHRMadKillerSupport.LightStep());
                 if (!DependentLights.TryGetValue(viewer.PlayerId, out var previous) || previous != light)
                 {
                     DependentLights[viewer.PlayerId] = light;
