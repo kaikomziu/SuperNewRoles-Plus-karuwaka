@@ -65,25 +65,30 @@ internal static class SHRGameMaster
 
     private static bool pendingExit;
 
-    // 開始演出が終わったら、ホストを死体なしで退場（追放扱い）させる
-    [HarmonyPatch(typeof(IntroCutscene), nameof(IntroCutscene.OnDestroy))]
+    // 開始演出が終わったら、ホストを死体なしで退場（追放扱い）させる。
+    // ホストの開始演出の終わりが取れないことがあるので、毎フレーム「演出が消えたか」を見て判断する
+    private static float exitAt = -1f;
+
+    [HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
     public static class ExitAfterIntroPatch
     {
         public static void Postfix()
         {
             if (!pendingExit) return;
+            if (!Active || AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started) { pendingExit = false; exitAt = -1f; return; }
+            if (IntroCutscene.Instance != null || ShipStatus.Instance == null) { exitAt = -1f; return; }
+            if (exitAt < 0f) { exitAt = UnityEngine.Time.unscaledTime + 1.5f; return; }
+            if (UnityEngine.Time.unscaledTime < exitAt) return;
             pendingExit = false;
-            new LateTask(() =>
-            {
-                var host = PlayerControl.LocalPlayer;
-                if (!Active || host?.Data == null || host.Data.IsDead) return;
-                var client = AmongUsClient.Instance;
-                var writer = client.StartRpcImmediately(host.NetId, (byte)RpcCalls.Exiled, Hazel.SendOption.Reliable, -1);
-                client.FinishRpcImmediately(writer);
-                host.Exiled();
-                FinalStatusManager.SetFinalStatus(host, FinalStatus.Exiled);
-                Logger.Info("GM: ホストを退場させました", "SHR.GM");
-            }, 1.5f, "SHR GM exit");
+            exitAt = -1f;
+            var host = PlayerControl.LocalPlayer;
+            if (host?.Data == null || host.Data.IsDead) return;
+            var client = AmongUsClient.Instance;
+            var writer = client.StartRpcImmediately(host.NetId, (byte)RpcCalls.Exiled, Hazel.SendOption.Reliable, -1);
+            client.FinishRpcImmediately(writer);
+            host.Exiled();
+            FinalStatusManager.SetFinalStatus(host, FinalStatus.Exiled);
+            Logger.Info("GM: ホストを退場させました", "SHR.GM");
         }
     }
 }

@@ -62,6 +62,15 @@ public static class SHRModeOptions
     [CustomOptionInt("SHRPlusMinLevel", 0, 100, 1, 0, displayMode: Mode, parentFieldName: Parent, parentActiveValue: ModeId.SuperHostRoles)]
     public static int SHRPlusMinLevel;
 
+    [CustomOptionInt("SHRPlusAutoPlayAgainSeconds", 0, 60, 5, 0, displayMode: Mode, parentFieldName: Parent, parentActiveValue: ModeId.SuperHostRoles)]
+    public static int SHRPlusAutoPlayAgainSeconds;
+
+    [CustomOptionInt("SHRPlusAnnounceMinutes", 0, 30, 1, 0, displayMode: Mode, parentFieldName: Parent, parentActiveValue: ModeId.SuperHostRoles)]
+    public static int SHRPlusAnnounceMinutes;
+
+    [CustomOptionBool("SHRPlusMvp", true, displayMode: Mode, parentFieldName: Parent, parentActiveValue: ModeId.SuperHostRoles)]
+    public static bool SHRPlusMvp;
+
     [CustomOptionInt("SHRPlusDleksPercent", 0, 100, 10, 0, displayMode: Mode, parentFieldName: Parent, parentActiveValue: ModeId.SuperHostRoles, suffix: "%")]
     public static int SHRPlusDleksPercent;
 
@@ -107,7 +116,7 @@ internal static class SHRMoreTools
         public byte Id; public string Name; public float Time; public FinalStatus Status; public string Killer;
     }
     private static readonly List<Death> deaths = new();
-    private static readonly Dictionary<byte, int> gameKills = new();
+    internal static readonly Dictionary<byte, int> gameKills = new();
     private static float gameStartedAt;
 
     [HarmonyPatch(typeof(IntroCutscene), nameof(IntroCutscene.CoBegin))]
@@ -373,7 +382,7 @@ internal static class SHRMoreTools
     // 設定は SHRSettings\supabase.txt（Url / Key / Secret / Enabled）。合言葉が合わないと書き込めない。
     private static readonly Dictionary<string, string> codeNames = new();
 
-    private static Dictionary<string, string> ReadSupabaseConfig()
+    internal static Dictionary<string, string> ReadSupabaseConfig()
     {
         var config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string path = SHRUserFiles.PathOf("supabase.txt");
@@ -387,7 +396,7 @@ internal static class SHRMoreTools
         return config;
     }
 
-    private static string Json(string value)
+    internal static string Json(string value)
     {
         var b = new StringBuilder("\"");
         foreach (char c in value ?? "")
@@ -497,7 +506,28 @@ internal static class SHRMoreTools
         if (string.IsNullOrEmpty(code) || !records.TryGetValue(code, out var r)) { Say(source, $"{target.Data?.PlayerName} の記録はまだありません。"); return; }
         var names = TitleDefs.Where(d => r.Titles.Contains(d.Id)).Select(d => d.Name).ToArray();
         Say(source, $"<b>{target.Data.PlayerName} の称号</b>\n{(names.Length == 0 ? "まだありません" : string.Join("\n", names))}\n" +
-            $"<size=75%>通算 {r.Wins}勝/{r.Games}戦・今 {r.Streak}連勝・最高 {r.BestStreak}連勝</size>");
+            $"<size=75%>通算 {r.Wins}勝/{r.Games}戦・今 {r.Streak}連勝・最高 {r.BestStreak}連勝\n" +
+            $"サイトで見る: kaikomziu.github.io/shr-records/#{Uri.EscapeDataString(code)}</size>");
+    }
+
+    // ================= 自動でもう一度（結果画面から自動でロビーに戻る） =================
+    [HarmonyPatch(typeof(EndGameManager), nameof(EndGameManager.SetEverythingUp))]
+    public static class AutoPlayAgainPatch
+    {
+        public static void Postfix(EndGameManager __instance)
+        {
+            if (!IsHostSHR) return;
+            int seconds = SHRModeOptions.SHRPlusAutoPlayAgainSeconds;
+            if (seconds <= 0) return;
+            var manager = __instance;
+            Logger.Info($"{seconds}秒後に自動でロビーに戻ります", "SHR.AutoPlayAgain");
+            new LateTask(() =>
+            {
+                // 手で先に戻っていたら何もしない
+                if (manager == null || manager.Navigation == null || !manager.gameObject.activeInHierarchy) return;
+                manager.Navigation.NextGame();
+            }, seconds, "SHR auto play again");
+        }
     }
 
     // ================= 試合終了・ロビー =================

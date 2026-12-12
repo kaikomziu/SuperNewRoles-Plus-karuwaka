@@ -15,7 +15,11 @@ namespace SuperNewRoles.Mode;
 /// </summary>
 internal static class SHRUserFiles
 {
-    internal static string Directory => Path.Combine(BepInEx.Paths.GameRootPath, "SHRSettings");
+    // PC はゲームのフォルダ直下。Android（StarLight）はゲームのフォルダに書けないことがあるので、
+    // SNR の保存データ（SuperNewRolesNext）と同じ場所に置く
+    internal static string Directory => ModHelpers.IsAndroid()
+        ? Path.Combine(SuperNewRolesPlugin.BaseDirectory, "SHRSettings")
+        : Path.Combine(BepInEx.Paths.GameRootPath, "SHRSettings");
 
     internal const string RulesFile = "rules.txt";
     internal const string WelcomeFile = "welcome.txt";

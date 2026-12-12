@@ -13,6 +13,7 @@ namespace SuperNewRoles.Mode;
 internal sealed class SHRBeaconDummy : IDisposable
 {
     private static readonly HashSet<SHRBeaconDummy> Active = new();
+    private static readonly Queue<float> recentCreates = new();
     private readonly PlayerControl viewer;
     private readonly int viewerId;
     private readonly int gameId;
@@ -40,6 +41,12 @@ internal sealed class SHRBeaconDummy : IDisposable
 
     internal static SHRBeaconDummy Create(PlayerControl viewer, Vector2 position, string label = null, bool allowDead = false, int bodyColor = 0)
     {
+        // 失敗して作り直しが続くと出現・消滅の送信が積み重なり、サーバーに Hacking で切断される。
+        // 1秒に作れる数を制限して、送信過多を防ぐ
+        float now = Time.unscaledTime;
+        while (recentCreates.Count > 0 && now - recentCreates.Peek() > 1f) recentCreates.Dequeue();
+        if (recentCreates.Count >= 6) return null;
+        recentCreates.Enqueue(now);
         var marker = new SHRBeaconDummy(viewer, position, label, allowDead, bodyColor);
         try
         {
@@ -195,7 +202,7 @@ internal sealed class SHRBeaconDummy : IDisposable
         {
             writer.StartMessage(1);
             writer.WritePacked(template.Data.NetId);
-            if (!template.Data.Serialize(writer, false)) throw new InvalidOperationException("SHR beacon template was not serialized.");
+            if (!template.Data.Serialize(writer, true)) throw new InvalidOperationException("SHR beacon template was not serialized.");
             writer.EndMessage();
         }
     }

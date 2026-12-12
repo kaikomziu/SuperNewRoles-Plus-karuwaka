@@ -15,7 +15,7 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit, Log, Bet }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
@@ -65,6 +65,8 @@ public static class SHRChatCommands
             "/mv" or "/meetingvote" => Command.MeetingVote,
             "/title" or "/称号" => Command.Title,
             "/site" or "/web" or "/サイト" or "/実績" => Command.Site,
+            "/log" or "/ログ" => Command.Log,
+            "/bet" or "/予想" => Command.Bet,
             "/t" or "/template" => Command.Template,
             "/say" => Command.Say,
             "/m" or "/myrole" => Command.MyRole,
@@ -103,7 +105,7 @@ public static class SHRChatCommands
     }
 
     internal static bool IsCommand(string text) => Parse(text, out _) != Command.None;
-    internal static bool IsAllowed(Command command, bool host) => command is not (Command.Say or Command.Vote or Command.Start or Command.CancelStart or Command.Kick or Command.Ban or Command.Unban or Command.Ready or Command.MeetingVote or Command.Edit) || host;
+    internal static bool IsAllowed(Command command, bool host) => command is not (Command.Say or Command.Vote or Command.Start or Command.CancelStart or Command.Kick or Command.Ban or Command.Unban or Command.Ready or Command.MeetingVote or Command.Edit or Command.Log) || host;
 
     internal static bool IsEnabled(bool supported, bool hidden, bool availableOnMap, int count, int percentage)
         => supported && !hidden && availableOnMap && count > 0 && percentage > 0;
@@ -296,6 +298,12 @@ public static class SHRChatCommands
                 break;
             case Command.MeetingVote:
                 SHRMoreTools.MeetingVote(source);
+                break;
+            case Command.Log:
+                SHRMoreTools2.ShowLog(source);
+                break;
+            case Command.Bet:
+                SHRMoreTools2.Bet(source, argument);
                 break;
             case Command.Site:
                 // Among Us は https:// が付くと伏せるので、付けずに書く
