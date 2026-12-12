@@ -14,7 +14,9 @@ public static class SHRRoleTypes
         or RoleId.Penguin or RoleId.NekoKabocha or RoleId.SuicideWisher or RoleId.Doppelganger or RoleId.Camouflager
         or RoleId.EvilSpeedBooster or RoleId.Finder or RoleId.EvilScientist or RoleId.Conjurer or RoleId.EvilSeer or RoleId.Banshee or RoleId.Rocket or RoleId.Pusher or RoleId.Nun or RoleId.Pteranodon or RoleId.NiceRedRidingHood or RoleId.EvilHacker
         || SHRBatchRoleAbility.Supports(role) || SHRCrewRoleAbility.Supports(role) || SHRNeutralRoleAbility.Supports(role)
-        || SHRHackerMadmateAbility.Supports(role) || role == RoleId.VampireDependent;
+        || SHRHackerMadmateAbility.Supports(role) || role == RoleId.VampireDependent
+        // かるわか版で有効化: SHR用の処理は実装済みだったが対応表から漏れていた役職と、泥棒
+        || role is RoleId.Squid or RoleId.Psychometrist or RoleId.SilverBullet or RoleId.Tasker or RoleId.Robber;
 
     internal static bool ShouldShowInSettings(RoleId role, bool shrMode)
         => !shrMode || HasImplementedSupport(role);

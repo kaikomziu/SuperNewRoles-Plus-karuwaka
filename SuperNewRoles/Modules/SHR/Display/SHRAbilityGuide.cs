@@ -41,6 +41,7 @@ internal static class SHRAbilityGuide
     /// <summary>役職ナビ。表示期間外や能力が無ければ空文字。</summary>
     internal static string NavText(ExPlayerControl player)
     {
+        if (!SHRUserFiles.GetBool("AbilityGuide", true)) return "";
         if (!NavActive || player == null) return "";
         SHRAbilityTrigger triggers = 0;
         foreach (var ability in player.GetAbilities<SHRAbilityTriggerAbility>())
@@ -65,6 +66,7 @@ internal static class SHRAbilityGuide
     /// <summary>能力の残りクールダウン。1秒未満(連打防止の待ち)は出さない。</summary>
     internal static string CooldownText(ExPlayerControl player)
     {
+        if (!SHRUserFiles.GetBool("AbilityGuide", true)) return "";
         if (player == null) return "";
         float remaining = 0f;
         float now = Time.unscaledTime;
@@ -79,6 +81,7 @@ internal static class SHRAbilityGuide
     /// <summary>会議中だけ出す、生存している陣営ごとの人数。</summary>
     internal static string MeetingHintText(bool inMeeting)
     {
+        if (!SHRUserFiles.GetBool("AbilityGuide", true)) return "";
         if (!inMeeting) return "";
         int crew = 0, impostor = 0, neutral = 0;
         foreach (var player in ExPlayerControl.ExPlayerControls)

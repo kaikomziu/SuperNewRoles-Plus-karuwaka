@@ -55,8 +55,21 @@ public class RobberAbility : AbilityBase
     {
         // 自分がキルした場合のみ処理
         if (data.killer != Player) return;
-        if (!data.killer.AmOwner) return;
         if (!data.resultFlags.HasFlag(MurderResultFlags.Succeeded)) return;
+
+        // SHR: 泥棒が MOD 未導入でもホストが代わりに巻き戻し、プレイヤー情報ごと全員へ同期する
+        if (SuperNewRoles.Mode.ModeManager.IsMode(ModeId.SuperHostRoles))
+        {
+            if (AmongUsClient.Instance?.AmHost != true) return;
+            var shrTaskIds = GetTasksToRewind(data.target, _rewindTaskCount);
+            if (shrTaskIds.Count == 0) return;
+            RpcRewindTasks(data.target, shrTaskIds.ToArray());
+            // タスクの完了状態は NetworkedPlayerInfo に入っているので、変更を送り直す
+            data.target.Data.MarkDirty();
+            return;
+        }
+
+        if (!data.killer.AmOwner) return;
 
         // ローカルでどのタスクを巻き戻すかを決定
         var taskIdsToRewind = GetTasksToRewind(data.target, _rewindTaskCount);

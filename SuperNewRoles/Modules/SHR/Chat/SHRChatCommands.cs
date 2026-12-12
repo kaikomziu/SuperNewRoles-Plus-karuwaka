@@ -14,7 +14,7 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
@@ -62,12 +62,21 @@ public static class SHRChatCommands
             "/8ball" or "/8" => Command.EightBall,
             "/dice" or "/d" => Command.Dice,
             "/coin" => Command.Coin,
+            "/yougo" or "/glossary" or "/用語" => Command.Glossary,
+            "/choose" or "/pick" or "/えらぶ" => Command.Choose,
+            "/rps" or "/janken" or "/じゃんけん" => Command.Rps,
+            "/omikuji" or "/おみくじ" => Command.Omikuji,
+            "/rules" or "/rule" or "/ルール" => Command.Rules,
+            "/players" or "/pl" => Command.Players,
+            "/quiz" or "/クイズ" => Command.Quiz,
+            "/c" or "/deco" or "/装飾" => Command.Deco,
+            "/vote" or "/投票" => Command.Vote,
             _ => Command.None,
         };
     }
 
     internal static bool IsCommand(string text) => Parse(text, out _) != Command.None;
-    internal static bool IsAllowed(Command command, bool host) => command != Command.Say || host;
+    internal static bool IsAllowed(Command command, bool host) => command is not (Command.Say or Command.Vote) || host;
 
     internal static bool IsEnabled(bool supported, bool hidden, bool availableOnMap, int count, int percentage)
         => supported && !hidden && availableOnMap && count > 0 && percentage > 0;
@@ -103,8 +112,8 @@ public static class SHRChatCommands
         if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
             || source?.Data == null || source.Data.Disconnected) return;
         var command = Parse(text, out string argument);
-        // 会議中は役職説明などの返信で名前欄が埋まるので、コマンドは受け付けない
-        if (command != Command.None && InMeeting) return;
+        // 会議中に全役職の説明を流すと画面が埋まるので、/ar だけは会議中に使えない
+        if (command == Command.AllRoles && InMeeting) return;
         if (!IsAllowed(command, source.AmOwner))
         {
             Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Commands.HostOnly"));
@@ -162,6 +171,34 @@ public static class SHRChatCommands
                 if (string.IsNullOrWhiteSpace(argument)) Reply(source, CommanderTitle, EnabledRoles(), wrapLongLines: false);
                 else RoleInfo(source, argument);
                 break;
+            case Command.Choose:
+                Choose(source, argument);
+                break;
+            case Command.Rps:
+                Rps(source, argument);
+                break;
+            case Command.Omikuji:
+                AnnounceToAll(source, source.Data.PlayerName + " のおみくじ → <size=150%>" + Pick(SHRUserFiles.Lines(SHRUserFiles.OmikujiFile) is { Length: > 0 } o ? o : OmikujiResults) + "</size>");
+                break;
+            case Command.Rules:
+                Reply(source, CommanderTitle, ReadRules());
+                break;
+            case Command.Deco:
+                Deco(source, argument);
+                break;
+            case Command.Quiz:
+                SHRExtras.StartQuiz(source);
+                break;
+            case Command.Vote:
+                SHRExtras.HandleVote(source, argument);
+                break;
+            case Command.Players:
+                Reply(source, CommanderTitle, PlayerList(), wrapLongLines: false);
+                break;
+            case Command.Glossary:
+                // 用語解説は本人にだけ返す
+                Reply(source, CommanderTitle, SHRGlossary.Lookup(argument));
+                break;
             case Command.EightBall:
                 EightBall(source, argument);
                 break;
@@ -183,7 +220,8 @@ public static class SHRChatCommands
             Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Fun.EightBallUsage"));
             return;
         }
-        string[] answers = ModTranslation.GetString("SHR.Fun.EightBallAnswers").Split('|');
+        string[] answers = SHRUserFiles.Lines(SHRUserFiles.EightBallFile);
+        if (answers.Length == 0) answers = ModTranslation.GetString("SHR.Fun.EightBallAnswers").Split('|');
         string answer = answers[random.Next(answers.Length)];
         AnnounceToAll(source, ModTranslation.GetString("SHR.Fun.EightBall", source.Data.PlayerName, question, answer));
     }
@@ -200,7 +238,87 @@ public static class SHRChatCommands
         AnnounceToAll(source, ModTranslation.GetString("SHR.Fun.Dice", source.Data.PlayerName, sides, random.Next(1, sides + 1)));
     }
 
-    private static void AnnounceToAll(PlayerControl source, string text)
+    // /c <size=150%>本文 … タグ付きの発言を、名前欄の仕組みで全員に送り直す（MODなしの人にもタグが効く）
+    private static float DecoMaxSizePercent => SHRUserFiles.GetFloat("DecoMaxSizePercent", 300f, 100f, 500f);
+    private static void Deco(PlayerControl source, string argument)
+    {
+        if (string.IsNullOrWhiteSpace(argument))
+        {
+            Reply(source, CommanderTitle, "使い方: /c 本文（<size=150%> <color=#ff0000> <b> <i> <u> <s> などのタグが使えます）\n例: /c <size=200%><color=red>集合！</color></size>");
+            return;
+        }
+        // 大きすぎる文字は画面を埋めるので上限をかける
+        string text = Regex.Replace(argument, @"<size=(\d+(?:\.\d+)?)(%?)>", match =>
+        {
+            if (!float.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)) return "";
+            if (match.Groups[2].Value != "%") value *= 100f / 2.5f; // 単位なしは文字サイズ指定なので % に直す(既定約2.5)
+            return $"<size={Math.Min(value, DecoMaxSizePercent).ToString("0", CultureInfo.InvariantCulture)}%>";
+        }, RegexOptions.IgnoreCase);
+        // 名前欄を壊すタグ・画像は使わせない
+        text = Regex.Replace(text, @"</?(align|br|sprite|link|pos|voffset|line-height|page|space|width|margin|indent|rotate)\b[^>]*>", "", RegexOptions.IgnoreCase);
+        if (VisibleReplyLength(text) > 120) text = Regex.Replace(text, "<[^>]*>", "")[..120] + "…";
+        AnnounceToAll($"<b>{source.Data.PlayerName}</b>\n" + text);
+    }
+
+    private static readonly string[] OmikujiResults = { "大吉", "中吉", "小吉", "吉", "末吉", "凶", "大凶", "インポスター吉" };
+    private static readonly string[] RpsHands = { "グー", "チョキ", "パー" };
+
+    private static string Pick(string[] values) => values[random.Next(values.Length)];
+
+    // /choose A B C … から1つ選ぶ
+    private static void Choose(PlayerControl source, string argument)
+    {
+        var options = argument.Split(new[] { ' ', '\t', '　', ',', '、' }, StringSplitOptions.RemoveEmptyEntries);
+        if (options.Length < 2)
+        {
+            Reply(source, CommanderTitle, "使い方: /choose 選択肢1 選択肢2 …（2つ以上、スペースか「、」区切り）");
+            return;
+        }
+        AnnounceToAll(source, source.Data.PlayerName + " の「" + string.Join(" / ", options) + "」\n→ <size=150%>" + Pick(options) + "</size>");
+    }
+
+    // /rps グー|チョキ|パー でホスト(MOD)とじゃんけん
+    private static void Rps(PlayerControl source, string argument)
+    {
+        string hand = argument.Trim() switch
+        {
+            "グー" or "ぐー" or "g" or "rock" => "グー",
+            "チョキ" or "ちょき" or "c" or "scissors" => "チョキ",
+            "パー" or "ぱー" or "p" or "paper" => "パー",
+            _ => null,
+        };
+        if (hand == null)
+        {
+            Reply(source, CommanderTitle, "使い方: /rps グー / チョキ / パー");
+            return;
+        }
+        string mine = Pick(RpsHands);
+        int a = Array.IndexOf(RpsHands, hand), c = Array.IndexOf(RpsHands, mine);
+        // グー(0)はチョキ(1)に、チョキ(1)はパー(2)に、パー(2)はグー(0)に勝つ
+        string result = a == c ? "あいこ" : (a + 1) % 3 == c ? "勝ち！" : "負け…";
+        AnnounceToAll(source, source.Data.PlayerName + " " + hand + " vs SHR " + mine + " → <size=150%>" + result + "</size>");
+    }
+
+    // ホストが書いた部屋ルール（rules.txt）を出す
+    private static string ReadRulesOrNull() => SHRUserFiles.Text(SHRUserFiles.RulesFile) is { Length: > 0 } t ? t : null;
+    private static string ReadRules() => ReadRulesOrNull() ?? "この部屋のルールは設定されていません（SHRSettings\\rules.txt）。";
+
+    // 部屋にいる人と MOD の有無
+    private static string PlayerList()
+    {
+        var lines = new List<string>();
+        foreach (var player in PlayerControl.AllPlayerControls.ToArray())
+        {
+            if (player?.Data == null || player.Data.Disconnected || player.notRealPlayer) continue;
+            string mark = player.AmOwner ? "ホスト" : SHRPlayerOptions.IsVanillaGuest(player) ? "MODなし" : "MODあり";
+            lines.Add($"{player.Data.PlayerName}  <size=70%>[{mark}]</size>");
+        }
+        return $"<size=80%>参加者 {lines.Count}人\n" + string.Join("\n", lines) + "</size>";
+    }
+
+    private static void AnnounceToAll(PlayerControl source, string text) => AnnounceToAll(text);
+
+    internal static void AnnounceToAll(string text)
     {
         foreach (var viewer in PlayerControl.AllPlayerControls.ToArray())
             if (viewer?.Data != null && !viewer.Data.Disconnected && !viewer.notRealPlayer)
@@ -228,7 +346,8 @@ public static class SHRChatCommands
     }
 
     private static void SendWelcome(PlayerControl player)
-        => Reply(player, CommanderTitle, ModTranslation.GetString("SHR.Commands.Welcome", VersionInfo.VersionString) + "\n" + ForkNotice);
+        => Reply(player, CommanderTitle, ModTranslation.GetString("SHR.Commands.Welcome", VersionInfo.VersionString) + "\n" + ForkNotice
+            + (SHRUserFiles.Text(SHRUserFiles.WelcomeFile) is { Length: > 0 } extra ? "\n" + extra : ""));
 
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnPlayerJoined))]
     public static class WelcomeOnJoinPatch
@@ -255,7 +374,12 @@ public static class SHRChatCommands
                     if (++attempts < 60) new LateTask(TrySend, 0.5f, "SHR wait for welcome recipient");
                     return;
                 }
-                if (!player.Data.Disconnected && !player.notRealPlayer) SendWelcome(player);
+                if (!player.Data.Disconnected && !player.notRealPlayer)
+                {
+                    SendWelcome(player);
+                    // rules.txt があればルールも一緒に案内する
+                    if (SHRUserFiles.GetBool("SendRulesOnJoin", true) && ReadRulesOrNull() is not null) Reply(player, CommanderTitle, ReadRules());
+                }
             }
         }
     }
@@ -362,8 +486,7 @@ public static class SHRChatCommands
         {
             if (!pendingReplies.TryGetValue(source.PlayerId, out var current) || current.Messages != messages) return;
             if (AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.GameId != gameId
-                || !ModeManager.IsMode(ModeId.SuperHostRoles) || source?.Data == null || source.Data.Disconnected
-                || InMeeting)
+                || !ModeManager.IsMode(ModeId.SuperHostRoles) || source?.Data == null || source.Data.Disconnected)
             {
                 pendingReplies.Remove(source.PlayerId);
                 return;
@@ -546,12 +669,39 @@ public static class SHRChatCommands
             for (var parent = option.ParentOption; parent != null && role.Options.Contains(parent); parent = parent.ParentOption) depth++;
             lines.Add($"{new string(' ', depth * 2)}{ModTranslation.GetString(option.Name)}:{option.GetCurrentSelectionString()}");
         }
+        lines.Add(ShrControlText(source, role));
         string intro = ModTranslation.TryGetString($"{role.RoleName}Intro1", out var quote)
             ? ModHelpers.Cs(role.RoleColor, quote) : "";
         Reply(source, FormatRoleTitle(ModHelpers.Cs(role.RoleColor, ModTranslation.GetString(role.RoleName))),
             FormatRoleInfo(ModTranslation.GetString("SHR.Commands.Team", TeamName(role.AssignedTeam)), intro,
                 ModTranslation.GetString(description), ModTranslation.GetString("SHR.Commands.SettingsTitle"),
                 string.Join("\n", lines), role.RoleName));
+    }
+
+    // /ri・/m に出す「SHR での操作」。自分の役職なら実際の操作、それ以外は開始時のバニラ役職から分かる操作
+    private static string ShrControlText(PlayerControl source, IRoleBase role)
+    {
+        var parts = new List<string>();
+        ExPlayerControl ex = source;
+        if (ex?.Role == role.Role)
+        {
+            SuperNewRoles.Roles.Ability.SHRAbilityTrigger triggers = 0;
+            foreach (var ability in ex.GetAbilities<SuperNewRoles.Roles.Ability.SHRAbilityTriggerAbility>()) triggers |= ability.Triggers;
+            if (triggers.HasFlag(SuperNewRoles.Roles.Ability.SHRAbilityTrigger.Pet)) parts.Add("ペットを撫でる");
+            if (triggers.HasFlag(SuperNewRoles.Roles.Ability.SHRAbilityTrigger.Phantom)) parts.Add("消える");
+            if (triggers.HasFlag(SuperNewRoles.Roles.Ability.SHRAbilityTrigger.Shapeshift)) parts.Add("変身先を選ぶ");
+            if (triggers.HasFlag(SuperNewRoles.Roles.Ability.SHRAbilityTrigger.ShapeshiftSelf)) parts.Add("自分に変身");
+        }
+        string start = SHRRoleTypes.GetInitialRole(role.Role) switch
+        {
+            AmongUs.GameOptions.RoleTypes.Engineer => "エンジニア（ベントが使える）",
+            AmongUs.GameOptions.RoleTypes.Shapeshifter => "シェイプシフター（変身ボタン）",
+            AmongUs.GameOptions.RoleTypes.Phantom => "ファントム（消えるボタン）",
+            AmongUs.GameOptions.RoleTypes.Impostor => "インポスター（キルボタン）",
+            AmongUs.GameOptions.RoleTypes.Scientist => "科学者（バイタル）",
+            _ => role.AssignedTeam == AssignedTeamType.Impostor ? "インポスター" : "クルーメイト",
+        };
+        return "  SHRでの見え方: " + start + (parts.Count > 0 ? "\n  能力の操作: " + string.Join(" / ", parts) : "");
     }
 
     private static string TeamName(AssignedTeamType team)

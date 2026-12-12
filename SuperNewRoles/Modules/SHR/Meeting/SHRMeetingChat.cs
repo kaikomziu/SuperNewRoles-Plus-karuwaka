@@ -329,11 +329,22 @@ public static class SHRMeetingChat
     private static void Relay(PlayerControl speaker, string text)
     {
         if (!Active || !Ready || speaker.Data.IsDead) return;
-        foreach (var viewer in PlayerControl.AllPlayerControls)
+        foreach (var target in PlayerControl.AllPlayerControls.ToArray())
         {
-            if (!UsesChatMask(viewer) || viewer == speaker || viewer.Data.IsDead) continue;
+            if (!UsesChatMask(target) || target == speaker || target.Data.IsDead) continue;
+            var viewer = target;
+            EnqueueChatSend(() => RelayTo(speaker, viewer, text));
+        }
+    }
+
+    private static void RelayTo(PlayerControl speaker, PlayerControl viewer, string text)
+    {
+        // 予約から実際に送るまでに会議が終わったり、抜けたりしていたら送らない
+        if (!Active || speaker?.Data == null || viewer?.Data == null || viewer.Data.Disconnected
+            || speaker.Data.Disconnected || viewer.Data.IsDead) return;
+        {
             int id = AmongUsClient.Instance.GetClientIdFromCharacter(viewer);
-            if (id < 0) continue;
+            if (id < 0) return;
             var writer = MessageWriter.Get(SendOption.Reliable);
             try
             {
@@ -368,6 +379,12 @@ public static class SHRMeetingChat
             ShowLocalSystemMessage(text, title, textInName);
             return;
         }
+        EnqueueChatSend(() => ReplyRemote(viewer, text, title, textInName));
+    }
+
+    private static void ReplyRemote(PlayerControl viewer, string text, string title, bool textInName)
+    {
+        if (!IsHostSHR || viewer?.Data == null || viewer.Data.Disconnected) return;
         int id = AmongUsClient.Instance.GetClientIdFromCharacter(viewer);
         if (id < 0) return;
         if (title != null)
@@ -406,6 +423,51 @@ public static class SHRMeetingChat
         AmongUsClient.Instance.FinishRpcImmediately(writer);
     }
 
+    // ---- ホストからのチャット送信の速度制限 ----
+    // SHR は会議チャットやコマンドの返事を「参加者ごとに1通ずつ」送る。15人部屋だと1回の発言で
+    // 14通が同時に出て、サーバーの送信回数チェックに引っかかり Hacking 扱いで切断されていた。
+    // 予約に積んで、1秒あたり ChatSendsPerSecond 通までに均して送る（最初は ChatBurst 通まで即送信）。
+    private static float ChatSendsPerSecond => SHRUserFiles.GetFloat("ChatSendsPerSecond", 6f, 2f, 15f);
+    private const float ChatBurst = 4f;
+    private static readonly Queue<Action> ChatSendQueue = new();
+    private static float chatTokens = ChatBurst;
+    private static float lastChatTokenTime;
+
+    private static void EnqueueChatSend(Action send)
+    {
+        ChatSendQueue.Enqueue(send);
+        FlushChatSends();
+    }
+
+    private static void FlushChatSends()
+    {
+        float now = UnityEngine.Time.unscaledTime;
+        chatTokens = Math.Min(ChatBurst, chatTokens + (now - lastChatTokenTime) * ChatSendsPerSecond);
+        lastChatTokenTime = now;
+        while (ChatSendQueue.Count > 0 && chatTokens >= 1f)
+        {
+            chatTokens -= 1f;
+            var send = ChatSendQueue.Dequeue();
+            try { send(); }
+            catch (Exception error) { Logger.Error($"SHR chat send failed: {error}"); }
+        }
+    }
+
+    [HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
+    public static class ChatSendFlushPatch
+    {
+        public static void Postfix()
+        {
+            if (ChatSendQueue.Count == 0) return;
+            if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost)
+            {
+                ChatSendQueue.Clear();
+                return;
+            }
+            FlushChatSends();
+        }
+    }
+
     [HarmonyPatch(typeof(ChatController), nameof(ChatController.AddChat))]
     public static class ChatPatch
     {
@@ -423,7 +485,12 @@ public static class SHRMeetingChat
                 if (IsHostSHR) SHRGuesserCommands.Handle(sourcePlayer, chatText);
                 return false;
             }
-            if (IsHostSHR) Relay(sourcePlayer, chatText);
+            if (IsHostSHR)
+            {
+                // クイズの解答・投票の番号を拾う
+                SHRExtras.OnChat(sourcePlayer, chatText);
+                Relay(sourcePlayer, chatText);
+            }
             return true;
         }
     }
