@@ -399,7 +399,34 @@ internal static class SHRMoreTools
             int eq = line.IndexOf('=');
             if (eq > 0) config[line[..eq].Trim()] = line[(eq + 1)..].Trim();
         }
+        if (!config.TryGetValue("Secret", out string secret) || secret.Length == 0)
+            config["Secret"] = CreateOwnSecret(path, config);
         return config;
+    }
+
+    // 合言葉がなければ自分で作って保存し、サーバーに自分の部屋として登録する（だれでも記録できる）
+    private static string CreateOwnSecret(string path, Dictionary<string, string> config)
+    {
+        string secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.AppendAllText(path, $"{Environment.NewLine}# 自動で作った合言葉（人に見せないでください）{Environment.NewLine}Secret={secret}{Environment.NewLine}", new UTF8Encoding(false));
+        }
+        catch (Exception error) { Logger.Error($"合言葉の保存に失敗: {error.Message}"); return ""; }
+        string name = PlayerControl.LocalPlayer?.Data?.PlayerName ?? AmongUs.Data.DataManager.Player.Customization.Name;
+        if (name.StartsWith("SHR|")) name = name[4..];
+        string url = config["Url"], key = config["Key"];
+        string body = $"{{\"p_secret\":{Json(secret)},\"p_name\":{Json(name)}}}";
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            http.DefaultRequestHeaders.Add("apikey", key);
+            var res = http.PostAsync(url.TrimEnd('/') + "/rest/v1/rpc/shr_register", new System.Net.Http.StringContent(body, Encoding.UTF8, "application/json")).GetAwaiter().GetResult();
+            Logger.Info($"実績サイトに部屋を登録: {(int)res.StatusCode}", "SHR.Records");
+        }
+        catch (Exception error) { Logger.Error($"部屋の登録に失敗: {error.Message}"); }
+        return secret;
     }
 
     internal static string Json(string value)
