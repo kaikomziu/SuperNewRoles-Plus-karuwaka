@@ -63,6 +63,7 @@ internal static class SHRRocketFlight
             return;
         }
         if (Flights.Count > 0 && gameId != client.GameId) Clear();
+        // 位置の送信は SHRVanillaRpcRouter の予約に任せる（1秒20回にまとめて送られる）
         if (!SHRAntiBlackout.Active)
             foreach (var player in ExPlayerControl.ExPlayerControls.ToArray())
             {
@@ -83,7 +84,9 @@ internal static class SHRRocketFlight
             float y = Height(flight.Start.y, flight.Top, Time.unscaledTime - flight.Began);
             if (!meeting)
             {
-                SHRVanillaRpcRouter.Teleport(target, new Vector2(flight.Start.x, y));
+                // 頂点に着いた瞬間だけは即時送信、それ以外は予約
+                if (y >= flight.Top) SHRVanillaRpcRouter.Teleport(target, new Vector2(flight.Start.x, y));
+                else SHRVanillaRpcRouter.QueueTeleport(target, new Vector2(flight.Start.x, y));
                 target.MyPhysics.body.velocity = Vector2.zero;
             }
             if (!meeting && y < flight.Top) continue;

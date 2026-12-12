@@ -14,10 +14,24 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
+    // /ar の連続送信を止めるための世代番号。会議が始まったら進めて、残りの送信を捨てる
+    private static int allRolesGeneration;
+    private static readonly System.Random random = new();
+    internal const string ForkNotice = "みつや氏が作成したSuperNewRolesPlusをかるわかが独自にフォークしたものです。";
+
+    /// <summary>会議・追放中かどうか。この間は役職説明などの返信を出さない。</summary>
+    private static bool InMeeting => MeetingHud.Instance != null || ExileController.Instance != null;
+
+    /// <summary>会議開始時に呼ぶ。送信待ちの返信と /ar の残りをすべて捨てる。</summary>
+    internal static void CancelPendingReplies()
+    {
+        allRolesGeneration++;
+        pendingReplies.Clear();
+    }
 
     internal static Command Parse(string text, out string argument)
     {
@@ -29,7 +43,11 @@ public static class SHRChatCommands
         if (separator >= 0) argument = value[(separator + 1)..].Trim();
         return name.Normalize(NormalizationForm.FormKC).ToLowerInvariant() switch
         {
-            "/cmd" or "/commands" => Command.List,
+            // TOH(TownOfHost系)のコマンドも同じ意味で使えるようにする
+            "/cmd" or "/commands" or "/h" or "/help" => Command.List,
+            "/n" or "/now" => Command.Settings,
+            "/l" or "/lastresult" => Command.Winners,
+            "/r" or "/roles" => Command.TohRoles,
             "/gr" or "/getinroles" => Command.EnabledRoles,
             "/ri" or "/roleinfo" => Command.RoleInfo,
             "/welcome" or "/wlc" => Command.Welcome,
@@ -41,6 +59,9 @@ public static class SHRChatCommands
             "/say" => Command.Say,
             "/m" or "/myrole" => Command.MyRole,
             "/kf" => Command.KillFlash,
+            "/8ball" or "/8" => Command.EightBall,
+            "/dice" or "/d" => Command.Dice,
+            "/coin" => Command.Coin,
             _ => Command.None,
         };
     }
@@ -82,6 +103,8 @@ public static class SHRChatCommands
         if (AmongUsClient.Instance?.AmHost != true || !ModeManager.IsMode(ModeId.SuperHostRoles)
             || source?.Data == null || source.Data.Disconnected) return;
         var command = Parse(text, out string argument);
+        // 会議中は役職説明などの返信で名前欄が埋まるので、コマンドは受け付けない
+        if (command != Command.None && InMeeting) return;
         if (!IsAllowed(command, source.AmOwner))
         {
             Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Commands.HostOnly"));
@@ -105,7 +128,7 @@ public static class SHRChatCommands
                 foreach (var viewer in Recipients(source, false)) SendWelcome(viewer);
                 break;
             case Command.Version:
-                PublicReply(source, "SuperHostRoles / SuperNewRoles " + VersionInfo.VersionString);
+                PublicReply(source, "SuperHostRoles / SuperNewRoles " + VersionInfo.VersionString + "\n" + ForkNotice);
                 break;
             case Command.AllRoles:
                 AllRoles(source, argument);
@@ -134,7 +157,54 @@ public static class SHRChatCommands
             case Command.KillFlash:
                 SHRKillFlash.Request(source);
                 break;
+            case Command.TohRoles:
+                // TOH の /r は「役職名あり → 説明」「なし → 役職一覧」
+                if (string.IsNullOrWhiteSpace(argument)) Reply(source, CommanderTitle, EnabledRoles(), wrapLongLines: false);
+                else RoleInfo(source, argument);
+                break;
+            case Command.EightBall:
+                EightBall(source, argument);
+                break;
+            case Command.Dice:
+                Dice(source, argument);
+                break;
+            case Command.Coin:
+                AnnounceToAll(source, ModTranslation.GetString("SHR.Fun.Coin", source.Data.PlayerName,
+                    ModTranslation.GetString(random.Next(2) == 0 ? "SHR.Fun.CoinHeads" : "SHR.Fun.CoinTails")));
+                break;
         }
+    }
+
+    // ---- お遊びコマンド（結果は全員に見える） ----
+    private static void EightBall(PlayerControl source, string question)
+    {
+        if (string.IsNullOrWhiteSpace(question))
+        {
+            Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Fun.EightBallUsage"));
+            return;
+        }
+        string[] answers = ModTranslation.GetString("SHR.Fun.EightBallAnswers").Split('|');
+        string answer = answers[random.Next(answers.Length)];
+        AnnounceToAll(source, ModTranslation.GetString("SHR.Fun.EightBall", source.Data.PlayerName, question, answer));
+    }
+
+    private static void Dice(PlayerControl source, string argument)
+    {
+        // 面の数は 2〜1000。省略時は6面
+        int sides = 6;
+        if (!string.IsNullOrWhiteSpace(argument) && (!int.TryParse(argument.Trim(), out sides) || sides < 2 || sides > 1000))
+        {
+            Reply(source, CommanderTitle, ModTranslation.GetString("SHR.Fun.DiceUsage"));
+            return;
+        }
+        AnnounceToAll(source, ModTranslation.GetString("SHR.Fun.Dice", source.Data.PlayerName, sides, random.Next(1, sides + 1)));
+    }
+
+    private static void AnnounceToAll(PlayerControl source, string text)
+    {
+        foreach (var viewer in PlayerControl.AllPlayerControls.ToArray())
+            if (viewer?.Data != null && !viewer.Data.Disconnected && !viewer.notRealPlayer)
+                Reply(viewer, CommanderTitle, text);
     }
 
     private static void SendTemplate(PlayerControl source, string argument)
@@ -158,7 +228,7 @@ public static class SHRChatCommands
     }
 
     private static void SendWelcome(PlayerControl player)
-        => Reply(player, CommanderTitle, ModTranslation.GetString("SHR.Commands.Welcome", VersionInfo.VersionString));
+        => Reply(player, CommanderTitle, ModTranslation.GetString("SHR.Commands.Welcome", VersionInfo.VersionString) + "\n" + ForkNotice);
 
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnPlayerJoined))]
     public static class WelcomeOnJoinPatch
@@ -227,13 +297,15 @@ public static class SHRChatCommands
             && !role.HiddenOption && !RoleReleaseLock.IsLocked(role.Role)).ToArray();
         var recipients = Recipients(source, personal);
         int game = AmongUsClient.Instance.GameId;
+        int generation = allRolesGeneration;
         for (int i = 0; i < roles.Length; i++)
         {
             string name = roles[i].Role.ToString();
             new LateTask(() =>
             {
                 if (AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.GameId != game
-                    || !ModeManager.IsMode(ModeId.SuperHostRoles)) return;
+                    || !ModeManager.IsMode(ModeId.SuperHostRoles)
+                    || generation != allRolesGeneration || InMeeting) return;
                 foreach (var viewer in recipients)
                     if (viewer?.Data != null && !viewer.Data.Disconnected && PlayerControl.AllPlayerControls.Contains(viewer)) RoleInfo(viewer, name);
             }, i * interval, "SHR all role descriptions");
@@ -290,7 +362,8 @@ public static class SHRChatCommands
         {
             if (!pendingReplies.TryGetValue(source.PlayerId, out var current) || current.Messages != messages) return;
             if (AmongUsClient.Instance?.AmHost != true || AmongUsClient.Instance.GameId != gameId
-                || !ModeManager.IsMode(ModeId.SuperHostRoles) || source?.Data == null || source.Data.Disconnected)
+                || !ModeManager.IsMode(ModeId.SuperHostRoles) || source?.Data == null || source.Data.Disconnected
+                || InMeeting)
             {
                 pendingReplies.Remove(source.PlayerId);
                 return;
@@ -483,4 +556,10 @@ public static class SHRChatCommands
 
     private static string TeamName(AssignedTeamType team)
         => ModTranslation.GetString(team.ToString()).Replace("陣営", "").Replace("阵营", "").Replace("陣營", "");
+
+    [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.StartMeeting))]
+    public static class CancelRepliesOnMeetingPatch
+    {
+        public static void Prefix() => CancelPendingReplies();
+    }
 }

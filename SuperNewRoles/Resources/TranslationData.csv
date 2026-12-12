@@ -1,5 +1,5 @@
 # Key,日本語,English,SChinese,TChinese
-SHR.Commands.KillFlashHelp,/kf: キルフラッシュ（ホストは全員・参加者は本人のみ）\n左Ctrl＋K＋L: 全員へキルフラッシュ（ホスト専用）,/kf: kill flash (host: everyone / guest: self)\nLeft Ctrl+K+L: flash everyone (host only),/kf: 击杀闪光（房主对所有人 / 玩家仅自己）\n左Ctrl+K+L: 对所有人闪光（仅房主）,/kf: 擊殺閃光（房主對所有人 / 玩家僅自己）\n左Ctrl+K+L: 對所有人閃光（僅房主）
+SHR.Commands.KillFlashHelp,/kf: キルフラッシュ（ホストは全員・参加者は本人のみ）\n/8ball 質問: 8ボールに占ってもらう\n/dice [面数]: サイコロを振る\n/coin: コイントス\n\nTOH系のコマンドも使えます\n/h (/help): コマンド一覧\n/n (/now): 現在の設定\n/r (/roles) [役職名]: 役職一覧・役職の説明\n/l (/lastresult): 前回の勝者\n左Ctrl＋K＋L: 全員へキルフラッシュ（ホスト専用）,/kf: kill flash (host: everyone / guest: self)\n/8ball question: ask the magic 8-ball\n/dice [sides]: roll a die\n/coin: flip a coin\n\nTOH-style commands also work\n/h (/help): command list\n/n (/now): current settings\n/r (/roles) [role]: role list / role info\n/l (/lastresult): last winners\nLeft Ctrl+K+L: flash everyone (host only),/kf: 击杀闪光（房主对所有人 / 玩家仅自己）\n左Ctrl+K+L: 对所有人闪光（仅房主）,/kf: 擊殺閃光（房主對所有人 / 玩家僅自己）\n左Ctrl+K+L: 對所有人閃光（僅房主）
 RemoteSheriff,リモートシェリフ,Remote Sheriff,超能警长,超能警長
 RemoteSheriff.Description,シェイプシフト選択画面で選択した対象を遠隔でキルする事の出来るクルーメイト役職です。\nキルテレポートが有効な時、執行が成功するとキル対象の元にワープします。失敗した場合はその場で死亡します。\nキルテレポートが無効な時、執行が成功した場合はその場にとどまります。\nタスク・ベント・サボタージュは使用できません。,A Crewmate who remotely shoots the player selected in the shapeshift menu.\nWith Kill Teleport enabled a successful shot moves you to the target. Otherwise you remain in place. A misfire kills you.\nYou cannot perform tasks or use vents or sabotage.,通过变形选择界面远程执法的船员。\n开启击杀传送后成功执法会移动到目标处。误射会死亡。\n无法执行任务、使用管道或破坏。,透過變形選擇介面遠程執法的船員。\n開啟擊殺傳送後成功執法會移動到目標處。誤射會死亡。\n無法執行任務、使用通風管或破壞。
 RemoteSheriff.Description.SHR,シェイプシフト選択画面で選択した対象を遠隔でキルする事の出来るクルーメイト役職です。\nキルテレポートが有効な時、執行が成功するとキル対象の元にワープします。失敗した場合はその場で死亡します。\nキルテレポートが無効な時、執行が成功した場合はその場にとどまります。\nタスク・ベント・サボタージュは使用できません。,A Crewmate who remotely shoots the player selected in the shapeshift menu.\nWith Kill Teleport enabled a successful shot moves you to the target. Otherwise you remain in place. A misfire kills you.\nYou cannot perform tasks or use vents or sabotage.,通过变形选择界面远程执法的船员。\n开启击杀传送后成功执法会移动到目标处。误射会死亡。\n无法执行任务、使用管道或破坏。,透過變形選擇介面遠程執法的船員。\n開啟擊殺傳送後成功執法會移動到目標處。誤射會死亡。\n無法執行任務、使用通風管或破壞。
@@ -2485,3 +2485,17 @@ SHR.Balancer.DoubleExile,どちらも追放された...,Both were ejected...,两
 SHR.Commands.TemplateUsage,/t タグ で定型文を送信します。\n指定: {0}\n使用可能: {1},Use /t tag to send a template.\nRequested: {0}\nAvailable: {1},使用 /t 标签 发送模板。\n指定: {0}\n可用: {1},使用 /t 標籤 傳送範本。\n指定: {0}\n可用: {1}
 SHR.Commands.TemplateReadFailed,template.txtを読み込めませんでした。ホストのログを確認してください。,Could not read template.txt. Check the host log.,无法读取template.txt。请检查主机日志。,無法讀取template.txt。請檢查主機日誌。
 SHR.Commands.TemplateHelp,/t (/template) タグ: 定型文を送信,/t (/template) tag: send a template,/t (/template) 标签: 发送模板,/t (/template) 標籤: 傳送範本
+SHRGuide.Pet,ペットを撫でる: 能力,Pet: ability,抚摸宠物: 技能,撫摸寵物: 技能
+SHRGuide.Phantom,消える: 能力,Vanish: ability,隐身: 技能,隱身: 技能
+SHRGuide.Shapeshift,変身先を選ぶ: 対象に能力,Shapeshift target: ability on target,选择变形对象: 对目标使用技能,選擇變形對象: 對目標使用技能
+SHRGuide.ShapeshiftSelf,自分に変身: 能力,Shapeshift into self: ability,变形为自己: 技能,變形為自己: 技能
+SHRGuide.Cooldown,能力,Ability,技能,技能
+SHRGuide.MeetingHint,生存 クルー側{crew} / インポスター{impostor} / 第三陣営{neutral},Alive Crew {crew} / Impostor {impostor} / Neutral {neutral},存活 船员方{crew} / 内鬼{impostor} / 第三阵营{neutral},存活 船員方{crew} / 內鬼{impostor} / 第三陣營{neutral}
+SHR.Fun.EightBallUsage,使い方: /8ball 質問,Usage: /8ball question,用法: /8ball 问题,用法: /8ball 問題
+SHR.Fun.EightBall,{0}「{1}」\n→ {2},{0}: {1}\n→ {2},{0}「{1}」\n→ {2},{0}「{1}」\n→ {2}
+SHR.Fun.EightBallAnswers,間違いなくそう|そうなる運命|迷わずGO|たぶんそう|見込みあり|いい感じ|もう一度聞いて|今は言えない|わからない…|集中してもう一度|期待しないで|答えはノー|やめたほうがいい|ありえない|インポスターに聞いて,It is certain|It is decidedly so|Without a doubt|Most likely|Outlook good|Signs point to yes|Ask again later|Better not tell you now|Cannot predict now|Concentrate and ask again|Don't count on it|My reply is no|Very doubtful|No way|Ask the impostor,确定如此|毫无疑问|必然如此|很可能|前景不错|迹象表明是|稍后再问|现在不便透露|无法预测|集中精神再问一次|别指望了|答案是否定的|非常可疑|不可能|问问内鬼吧,確定如此|毫無疑問|必然如此|很可能|前景不錯|跡象表明是|稍後再問|現在不便透露|無法預測|集中精神再問一次|別指望了|答案是否定的|非常可疑|不可能|問問內鬼吧
+SHR.Fun.DiceUsage,使い方: /dice または /dice 面数（2〜1000）,Usage: /dice or /dice sides (2-1000),用法: /dice 或 /dice 面数（2〜1000）,用法: /dice 或 /dice 面數（2〜1000）
+SHR.Fun.Dice,{0} が {1}面ダイスを振った → <size=150%>{2}</size>,{0} rolled a d{1} → <size=150%>{2}</size>,{0} 掷出{1}面骰子 → <size=150%>{2}</size>,{0} 擲出{1}面骰子 → <size=150%>{2}</size>
+SHR.Fun.Coin,{0} のコイントス → {1},{0} flipped a coin → {1},{0} 抛硬币 → {1},{0} 拋硬幣 → {1}
+SHR.Fun.CoinHeads,表,Heads,正面,正面
+SHR.Fun.CoinTails,裏,Tails,反面,反面

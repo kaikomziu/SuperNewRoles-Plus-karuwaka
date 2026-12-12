@@ -63,6 +63,8 @@ public static class SHRVanillaRpcRouter
         if (client == null || !client.AmHost || !ModeManager.IsMode(ModeId.SuperHostRoles)
             || player?.Data == null || player.Data.Disconnected || !CanTeleportLifeState(player.IsAlive(), allowDead) || player.NetTransform == null) return false;
         var net = player.NetTransform;
+        // 即時送信したら、まだ送っていない予約は古い位置なので捨てる
+        QueuedTeleports.Remove(player.PlayerId);
         if (!force && ((Vector2)player.transform.position - position).sqrMagnitude < 0.0001f) return true;
         net.SnapTo(position, unchecked((ushort)(net.lastSequenceId + sequenceAdvance)));
         var writer = client.StartRpcImmediately(net.NetId, (byte)RpcCalls.SnapTo, force ? SendOption.Reliable : SendOption.None);
@@ -70,6 +72,53 @@ public static class SHRVanillaRpcRouter
         writer.Write(unchecked((ushort)(net.lastSequenceId + 2)));
         client.FinishRpcImmediately(writer);
         return true;
+    }
+
+    // ---- 位置同期の一本化 ----
+    // 掴み・打ち上げ・ジャンプのように毎フレーム位置を送る処理は、ここに予約だけしておく。
+    // 1秒に20回まとめて、プレイヤーごとに最新の位置だけを送るので、
+    // フレームレートや同時に動かす人数が増えても通信量が膨らまない。
+    private const float QueueFlushInterval = 0.05f;
+    private static readonly Dictionary<byte, (ExPlayerControl Player, Vector2 Position, bool AllowDead)> QueuedTeleports = new();
+    private static readonly List<byte> FlushIds = new();
+    private static float nextQueueFlush;
+
+    /// <summary>次の送信タイミングで位置を送る予約。同じ人への予約は最新のもので上書きする。</summary>
+    internal static void QueueTeleport(ExPlayerControl player, Vector2 position, bool allowDead = false)
+    {
+        if (player == null) return;
+        QueuedTeleports[player.PlayerId] = (player, position, allowDead);
+    }
+
+    private static void FlushQueuedTeleports()
+    {
+        if (QueuedTeleports.Count == 0 || Time.unscaledTime < nextQueueFlush) return;
+        nextQueueFlush = Time.unscaledTime + QueueFlushInterval;
+        FlushIds.Clear();
+        FlushIds.AddRange(QueuedTeleports.Keys);
+        foreach (byte id in FlushIds)
+        {
+            if (!QueuedTeleports.TryGetValue(id, out var entry)) continue;
+            QueuedTeleports.Remove(id);
+            Teleport(entry.Player, entry.Position, allowDead: entry.AllowDead);
+        }
+    }
+
+    [HarmonyLib.HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
+    public static class QueuedTeleportFlushPatch
+    {
+        public static void Postfix()
+        {
+            var client = AmongUsClient.Instance;
+            if (client == null || !client.AmHost || client.GameState != InnerNetClient.GameStates.Started
+                || MeetingHud.Instance != null || ExileController.Instance != null)
+            {
+                // 会議や試合外では予約を送らずに捨てる（会議後に古い位置へ飛ばさないため）
+                QueuedTeleports.Clear();
+                return;
+            }
+            FlushQueuedTeleports();
+        }
     }
 
     internal static bool TryRoute(MethodBase method, object[] args, bool received)

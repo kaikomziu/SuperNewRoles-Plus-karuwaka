@@ -117,7 +117,11 @@ public sealed class SHRJumpDancerAbility : AbilityBase
                 if (target?.Data != null && !target.Data.Disconnected) SHRPlayerOptions.Send(target.Player);
                 continue;
             }
-            SHRVanillaRpcRouter.Teleport(target, jump.Origin + new Vector2(0f, Height(elapsed)), force: elapsed >= Duration, allowDead: jump.WasDead);
+            // 着地の瞬間だけ即時送信、ジャンプ中は予約して1秒20回にまとめる
+            if (elapsed >= Duration)
+                SHRVanillaRpcRouter.Teleport(target, jump.Origin + new Vector2(0f, Height(elapsed)), force: true, allowDead: jump.WasDead);
+            else
+                SHRVanillaRpcRouter.QueueTeleport(target, jump.Origin + new Vector2(0f, Height(elapsed)), allowDead: jump.WasDead);
             target.MyPhysics.body.velocity = Vector2.zero;
             if (elapsed < Duration) continue;
             nativeJumps.Remove(pair.Key);

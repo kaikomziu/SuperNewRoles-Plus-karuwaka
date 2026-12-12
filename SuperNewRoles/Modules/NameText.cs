@@ -17,7 +17,6 @@ public static class NameText
 {
     public static void Initialize(ExPlayerControl player)
     {
-        bool commsActive = ModHelpers.IsComms();
         var playerInfoText = player.PlayerInfoText;
         if (playerInfoText == null)
         {
@@ -25,6 +24,8 @@ public static class NameText
             if (nameText == null)
             {
                 Logger.Error($"nameText is null: {player.Player.name}");
+                // null のまま Instantiate すると例外になるので中断する
+                return;
             }
             playerInfoText = UnityEngine.Object.Instantiate(nameText, nameText.transform.parent);
             playerInfoText.fontSize *= 0.75f;
@@ -132,15 +133,17 @@ public static class NameText
                 player.Role, player.IsTaskTriggerRole(), player.IsCountTask()))
             {
                 var (complete, all) = player.GetAllTaskForShowProgress();
+                // 通信妨害の判定は1回だけ行う
+                string completeText = ModHelpers.IsComms() ? "?" : complete.ToString();
                 // MadJesterの場合は3つの数値を表示 (現在のタスク数/狂信発動タスク数/勝利タスク数)
                 if (player.Role == RoleId.MadJester)
                 {
                     var madJesterWinRequiredTaskCount = SuperNewRoles.Roles.Madmates.MadJester.MadJesterWinRequiredTaskCount;
-                    TaskText += ModHelpers.Cs(Color.yellow, "(" + (ModHelpers.IsComms() ? "?" : complete.ToString()) + "/" + all.ToString() + "/" + madJesterWinRequiredTaskCount.ToString() + ")");
+                    TaskText += ModHelpers.Cs(Color.yellow, "(" + completeText + "/" + all.ToString() + "/" + madJesterWinRequiredTaskCount.ToString() + ")");
                 }
                 else
                 {
-                    TaskText += ModHelpers.Cs(Color.yellow, "(" + (ModHelpers.IsComms() ? "?" : complete.ToString()) + "/" + all.ToString() + ")");
+                    TaskText += ModHelpers.Cs(Color.yellow, "(" + completeText + "/" + all.ToString() + ")");
                 }
             }
         }
@@ -173,7 +176,7 @@ public static class NameText
             roleName += " ";
         foreach (var modifier in player.ModifierRoleBases)
         {
-            if (hideMyRoleAbilities.Any(hideMyRoleAbility => hideMyRoleAbility.IsModifierHiddenWhileAlive(player, modifier.ModifierRole))) continue;
+            if (IsModifierHidden(hideMyRoleAbilities, player, modifier.ModifierRole)) continue;
             roleName = modifier.ModifierMark(player).Replace("{0}", roleName);
         }
         playerInfoText = roleName;
@@ -196,6 +199,16 @@ public static class NameText
         UpdateVisible(player, hrg);
         NameTextUpdateEvent.Invoke(player, isRoleVisible);
         NameTextUpdateVisiableEvent.Invoke(player, isRoleVisible);
+    }
+    // LINQ の Any + ラムダだと呼ぶたびにアロケーションが出るので素のループにする
+    internal static bool IsModifierHidden(IReadOnlyList<HideMyRoleWhenAliveAbility> abilities, ExPlayerControl player, ModifierRoleId modifierRole)
+    {
+        for (int i = 0; i < abilities.Count; i++)
+        {
+            if (abilities[i].IsModifierHiddenWhileAlive(player, modifierRole))
+                return true;
+        }
+        return false;
     }
     public static void SetCustomTaskCount(ExPlayerControl player, int completed, int total, bool showOnMeeting = false, bool showCompletedOnComms = false)
     {
@@ -260,6 +273,9 @@ public static class NameText
     }
     private static void UpdateAllVisible()
     {
+        // ゲーム開始直後や退出時に LocalPlayer が無いと NullReferenceException になる
+        if (ExPlayerControl.LocalPlayer == null)
+            return;
         HideRoleOnGhostAbility hideRoleOnGhostAbility = ExPlayerControl.LocalPlayer.GetAbility<HideRoleOnGhostAbility>();
         foreach (var player in ExPlayerControl.ExPlayerControls)
         {

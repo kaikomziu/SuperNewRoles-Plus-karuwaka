@@ -129,7 +129,7 @@ public class PenguinAbility : TargetCustomButtonBase, IButtonEffect
             || Player?.Data == null || targetPlayer?.Data == null || Player.IsDead() || targetPlayer.IsDead()
             || Player.Data.Disconnected || targetPlayer.Data.Disconnected
             || MeetingHud.Instance != null || ExileController.Instance != null) return;
-        SHRVanillaRpcRouter.Teleport(targetPlayer, Player.transform.position);
+        SHRVanillaRpcRouter.QueueTeleport(targetPlayer, Player.transform.position);
     }
     public override bool CheckIsAvailable()
     {

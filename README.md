@@ -1,5 +1,14 @@
 # SuperNewRoles-Fork
 
+> [!NOTE]
+> みつや氏が作成した [SuperNewRolesPlus](https://github.com/mitsuya-new/SuperNewRoles-Plus) をかるわかが独自にフォークしたものです。<br>
+> このフォークでの主な変更（SHRモードでホストのときのみ有効）
+> - ロケット・ペンギン・ジャンプダンサーの位置同期を1秒20回にまとめて送信（掴まれた人のラグ対策）
+> - MOD未導入者向けの役職ナビ・クールダウン表示・会議中の生存陣営人数
+> - `/ar` の役職説明を会議開始時に停止、会議中はコマンドを受け付けない
+> - `/8ball` `/dice` `/coin` と、TOH系の `/h` `/n` `/r` `/l` に対応
+> - SHRモードのホスト時は「SuperNewRolesが導入されていません」を表示しない
+
 > This mod is not affiliated with Among Us or Innersloth LLC, and the content contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Portions of the materials contained herein are property of Innersloth LLC. © Innersloth LLC.
 > 訳: これはInnerslothが作ったものじゃなくて個人が作ったものなのでInnerslothは関係ないよ！また、この中にある素材の一部はInnerslothのものだよ！
 

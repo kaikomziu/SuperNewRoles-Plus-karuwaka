@@ -868,9 +868,19 @@ internal static class SyncVersionErrorHandler
         return "";
     }
 
+    /// <summary>
+    /// 自分がホストで SHR モードの部屋を立てているときだけ true。
+    /// 他人の部屋に入ったときは元の SNR と同じ動きにするため、ここでは何もしない。
+    /// </summary>
+    private static bool IsSHRRoom()
+    {
+        var client = AmongUsClient.Instance;
+        return client != null && client.AmHost && ModeManager.IsMode(ModeId.SuperHostRoles);
+    }
+
     private static string CreateErrorMessage(KeyValuePair<byte, SyncErrorType> kvp)
     {
-        if (ModeManager.IsMode(ModeId.SuperHostRoles) && kvp.Value == SyncErrorType.NotInstalled)
+        if (kvp.Value == SyncErrorType.NotInstalled && IsSHRRoom())
             return null;
         if (!SyncVersion.TryGetPlayerControl(kvp.Key, out PlayerControl player))
             return null;

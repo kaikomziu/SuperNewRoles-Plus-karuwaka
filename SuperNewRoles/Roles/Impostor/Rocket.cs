@@ -216,7 +216,7 @@ public class RocketGrabAbility : TargetCustomButtonBase
             || MeetingHud.Instance != null || ExileController.Instance != null) return;
         foreach (var target in GrabbedPlayers.ToArray())
             if (target?.Data != null && target.IsAlive() && !target.Data.Disconnected)
-                SHRVanillaRpcRouter.Teleport(target, Player.transform.position);
+                SHRVanillaRpcRouter.QueueTeleport(target, Player.transform.position);
     }
 
     // GrabbedPlayersの中にnullが混入している場合に、GrabbedPlayersと_grabbedOriginalPositionsを同期して削除する

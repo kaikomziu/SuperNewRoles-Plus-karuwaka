@@ -49,6 +49,7 @@ public static class SHRRoleNameDisplay
         }
         Sent.Clear();
         SHRMeetingNameBrightness.Restore();
+        SHRAbilityGuide.Reset();
         nextUpdate = 0f;
     }
 
@@ -68,6 +69,10 @@ public static class SHRRoleNameDisplay
         }
         if (SHRAntiBlackout.Active || Time.unscaledTime < nextUpdate) return;
         nextUpdate = Time.unscaledTime + 0.5f;
+        SHRAbilityGuide.OnUpdate();
+        bool inMeeting = meetingPending || MeetingHud.Instance != null;
+        // 陣営人数は全員共通なので1回だけ作る
+        string meetingHint = SHRAbilityGuide.MeetingHintText(inMeeting);
         SHRMadKillerSupport.Update();
 
         Remove.Clear();
@@ -88,13 +93,12 @@ public static class SHRRoleNameDisplay
             foreach (var hide in exPlayer.GetAbilities<HideMyRoleWhenAliveAbility>())
                 hide.DisplayFalseRoleNameWhileAlive(exPlayer, ref roleInfo);
             if (exPlayer.ModifierRole.HasFlag(Roles.ModifierRoleId.ModifierGuesser)
-                && !exPlayer.GetAbilities<HideMyRoleWhenAliveAbility>().Any(hide =>
-                    hide.IsModifierHiddenWhileAlive(exPlayer, Roles.ModifierRoleId.ModifierGuesser)))
+                && !NameText.IsModifierHidden(exPlayer.GetAbilities<HideMyRoleWhenAliveAbility>(), exPlayer, Roles.ModifierRoleId.ModifierGuesser))
                 roleInfo = Roles.Modifiers.ModifierGuesser.Instance.ModifierMark(exPlayer).Replace("{0}", roleInfo + " ");
             string original = SHRCamouflagerController.OriginalName(player);
             bool masked = SHRCamouflagerController.IsMasked(player) && !meetingPending && MeetingHud.Instance == null;
             string display = IsUnmodded(player)
-                ? FormatName(roleInfo + SHRAbilityCountDisplay.GetText(exPlayer) + (masked ? "" : (exPlayer.GetAbility<SHRBatchRoleAbility>()?.Status ?? "")
+                ? FormatName(roleInfo + SHRAbilityCountDisplay.GetText(exPlayer) + SHRAbilityGuide.CooldownText(exPlayer) + (masked ? "" : (exPlayer.GetAbility<SHRBatchRoleAbility>()?.Status ?? "")
                     + (exPlayer.GetAbility<SHRCrewRoleAbility>()?.Status ?? ""))
                     + (masked ? "" : exPlayer.GetAbility<SHRCrewActionAbility>()?.Status ?? "")
                     + (masked ? "" : exPlayer.GetAbility<SHRConjurerAbility>()?.Status ?? "")
@@ -115,6 +119,8 @@ public static class SHRRoleNameDisplay
                     + SHRCatSupport.SuicideWarning(exPlayer)
                     + (masked ? "" : SHRDatahackerInformation.SelfArrows(exPlayer)), masked ? "" : original, meetingPending || MeetingHud.Instance != null)
                 : original;
+            if (IsUnmodded(player))
+                display += (inMeeting ? "" : SHRAbilityGuide.NavText(exPlayer)) + meetingHint;
             if (!string.IsNullOrEmpty(SHRRocketNotice.Text)) display += "\n" + SHRRocketNotice.Text;
             string nunNotice = IsUnmodded(player) ? SHRNunNotice.Text(player) : "";
             if (!string.IsNullOrEmpty(nunNotice)) display += "\n" + nunNotice;
@@ -155,6 +161,7 @@ public static class SHRRoleNameDisplay
         {
             meetingPending = false;
             nextUpdate = 0f;
+            SHRAbilityGuide.OnMeetingClosed();
             SHRMeetingNameBrightness.Update();
         }
     }
