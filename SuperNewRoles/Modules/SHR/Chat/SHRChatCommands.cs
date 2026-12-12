@@ -15,7 +15,7 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit, Log, Bet }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit, Log, Bet, Replay, Spectate }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
@@ -66,6 +66,8 @@ public static class SHRChatCommands
             "/title" or "/称号" => Command.Title,
             "/site" or "/web" or "/サイト" or "/実績" => Command.Site,
             "/log" or "/ログ" => Command.Log,
+            "/replay" or "/rp" or "/ふりかえり" or "/振り返り" => Command.Replay,
+            "/spec" or "/観戦" => Command.Spectate,
             "/bet" or "/予想" => Command.Bet,
             "/t" or "/template" => Command.Template,
             "/say" => Command.Say,
@@ -298,6 +300,12 @@ public static class SHRChatCommands
                 break;
             case Command.MeetingVote:
                 SHRMoreTools.MeetingVote(source);
+                break;
+            case Command.Replay:
+                SHRReplay.Show(source);
+                break;
+            case Command.Spectate:
+                SHRSpectators.Toggle(source);
                 break;
             case Command.Log:
                 SHRMoreTools2.ShowLog(source);

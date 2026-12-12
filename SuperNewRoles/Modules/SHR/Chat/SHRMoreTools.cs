@@ -490,7 +490,7 @@ internal static class SHRMoreTools
         {
             var player = ExPlayerControl.ExPlayerControls.FirstOrDefault(p => p.PlayerId == data.PlayerId);
             string code = player?.Data?.FriendCode;
-            if (string.IsNullOrEmpty(code) || (player.AmOwner && SHRGameMaster.Active)) continue;
+            if (string.IsNullOrEmpty(code) || (player.AmOwner && SHRGameMaster.Active) || SHRSpectators.IsSpectator(player)) continue;
             if (!records.TryGetValue(code, out var r)) records[code] = r = new Record();
             codeNames[code] = data.PlayerName ?? "";
             bool win = cond.winners != null && cond.winners.Contains((byte)data.PlayerId);

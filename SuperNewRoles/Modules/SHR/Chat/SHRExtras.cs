@@ -293,7 +293,7 @@ internal static class SHRExtras
             {
                 if (player?.Data == null || player.Data.Disconnected) continue;
                 // GM（観戦するホスト）は数えない
-                if (player.AmOwner && SHRGameMaster.Active) continue;
+                if ((player.AmOwner && SHRGameMaster.Active) || SHRSpectators.IsSpectator(player)) continue;
                 if ((player.roleBase?.AssignedTeam == SuperNewRoles.Roles.AssignedTeamType.Impostor || player.IsImpostor())) impostor++;
                 else if (player.IsNeutral()) neutral++;
                 else crew++;

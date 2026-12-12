@@ -212,22 +212,31 @@ internal static class SHRMoreTools2
         string mvpName = kills.Count > 0 && kills.Values.Max() > 0
             ? data.FirstOrDefault(d => kills.GetValueOrDefault((byte)d.PlayerId) == kills.Values.Max())?.PlayerName ?? "" : "";
         byte map = GameOptionsManager.Instance?.CurrentGameOptions?.MapId ?? 0;
-        UploadMatch(team == null ? "" : TeamName(team), MapName(map), data.Count, mvpName);
+        // 試合のまとめ画像用の詳細（各プレイヤーと、ふり返り）
+        string Hex(UnityEngine.Color32 c) => $"#{c.r:x2}{c.g:x2}{c.b:x2}";
+        var players = data.Select(d => "{" +
+            $"\"name\":{SHRMoreTools.Json(d.PlayerName)},\"role\":{SHRMoreTools.Json(System.Text.RegularExpressions.Regex.Replace(d.RoleString ?? "", "<[^>]*>", ""))}," +
+            $"\"color\":{SHRMoreTools.Json(d.roleBase != null ? Hex(d.roleBase.RoleColor) : "#ffffff")},\"kills\":{kills.GetValueOrDefault((byte)d.PlayerId)}," +
+            $"\"alive\":{(d.Status == FinalStatus.Alive ? "true" : "false")},\"win\":{(cond.winners != null && cond.winners.Contains((byte)d.PlayerId) ? "true" : "false")}," +
+            $"\"tasks\":{d.TasksCompleted},\"tasksTotal\":{d.TasksTotal}" + "}");
+        var events = SHRReplay.Last.Take(60).Select(e => $"{{\"t\":{SHRMoreTools.Json(SHRReplay.TimeText(e.Time))},\"text\":{SHRMoreTools.Json(e.Text)}}}");
+        string details = $"{{\"players\":[{string.Join(",", players)}],\"events\":[{string.Join(",", events)}]}}";
+        UploadMatch(team == null ? "" : TeamName(team), MapName(map), data.Count, mvpName, details);
     }
 
-    private static void UploadMatch(string winner, string map, int players, string mvp)
+    private static void UploadMatch(string winner, string map, int players, string mvp, string details)
     {
         var config = SHRMoreTools.ReadSupabaseConfig();
         if (!config.TryGetValue("Url", out string url) || !config.TryGetValue("Key", out string key) || !config.TryGetValue("Secret", out string secret)) return;
         if (config.TryGetValue("Enabled", out string enabled) && enabled.ToLowerInvariant() is "off" or "false" or "0") return;
-        string body = $"{{\"p_secret\":{SHRMoreTools.Json(secret)},\"p_winner\":{SHRMoreTools.Json(winner)},\"p_map\":{SHRMoreTools.Json(map)},\"p_players\":{players},\"p_mvp\":{SHRMoreTools.Json(mvp)}}}";
+        string body = $"{{\"p_secret\":{SHRMoreTools.Json(secret)},\"p_winner\":{SHRMoreTools.Json(winner)},\"p_map\":{SHRMoreTools.Json(map)},\"p_players\":{players},\"p_mvp\":{SHRMoreTools.Json(mvp)},\"p_details\":{details}}}";
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
                 using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
                 http.DefaultRequestHeaders.Add("apikey", key);
-                var res = await http.PostAsync(url.TrimEnd('/') + "/rest/v1/rpc/shr_add_match", new System.Net.Http.StringContent(body, Encoding.UTF8, "application/json"));
+                var res = await http.PostAsync(url.TrimEnd('/') + "/rest/v1/rpc/shr_add_match2", new System.Net.Http.StringContent(body, Encoding.UTF8, "application/json"));
                 Logger.Info($"試合結果を送信: {(int)res.StatusCode}", "SHR.Records");
             }
             catch (Exception error) { Logger.Error($"試合結果の送信に失敗: {error.Message}"); }
