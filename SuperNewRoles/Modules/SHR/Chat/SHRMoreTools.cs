@@ -384,7 +384,13 @@ internal static class SHRMoreTools
 
     internal static Dictionary<string, string> ReadSupabaseConfig()
     {
-        var config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // 接続先と公開用キー（publishable / anon）は埋め込み。公開しても問題ないキーで、
+        // 書き込みは各ホストの合言葉（Secret）がないとサーバー側で拒否される
+        var config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Url"] = "https://dopygmihkhdqeybmleao.supabase.co",
+            ["Key"] = "sb_publishable_5JfYsgahF7KMePmShtOk7g_GZ7jtCVe",
+        };
         string path = SHRUserFiles.PathOf("supabase.txt");
         if (!File.Exists(path)) return config;
         foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
