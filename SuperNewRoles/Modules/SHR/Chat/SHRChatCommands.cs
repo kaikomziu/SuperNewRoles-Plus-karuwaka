@@ -15,7 +15,7 @@ namespace SuperNewRoles.Mode;
 
 public static class SHRChatCommands
 {
-    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit, Log, Bet, Replay, Spectate }
+    internal enum Command { None, List, EnabledRoles, RoleInfo, Welcome, Version, AllRoles, Settings, Winners, Template, Say, MyRole, KillFlash, EightBall, Dice, Coin, TohRoles, Glossary, Choose, Rps, Omikuji, Rules, Players, Quiz, Vote, Deco, Teleport, Tutorial, Rename, Moderator, Start, CancelStart, Kick, GameMaster, Ban, Unban, Stats, Roulette, Memo, ImpostorChat, JackalChat, Death, Whisper, KillCount, Ready, Ok, Afk, MeetingVote, Title, Site, Edit, Log, Bet, Replay, Spectate, OpenChat }
     internal const string CommanderTitle = "<size=200%><color=#ffa500>Super</color><color=#ff0000>Host</color><color=#00ff00>Roles</color></size>";
     private const string Separator = "<color=#4d4398><size=80%>|-----------------------------------------------------------------------------|</size></color>\n";
     private static readonly Dictionary<byte, (int GameId, Queue<(string Title, string Text)> Messages)> pendingReplies = new();
@@ -65,6 +65,7 @@ public static class SHRChatCommands
             "/mv" or "/meetingvote" => Command.MeetingVote,
             "/title" or "/称号" => Command.Title,
             "/site" or "/web" or "/サイト" or "/実績" => Command.Site,
+            "/openchat" or "/oc" or "/line" or "/オープンチャット" or "/オプチャ" => Command.OpenChat,
             "/log" or "/ログ" => Command.Log,
             "/replay" or "/rp" or "/ふりかえり" or "/振り返り" => Command.Replay,
             "/spec" or "/観戦" => Command.Spectate,
@@ -312,6 +313,10 @@ public static class SHRChatCommands
                 break;
             case Command.Bet:
                 SHRMoreTools2.Bet(source, argument);
+                break;
+            case Command.OpenChat:
+                // https:// を付けると伏せられるので付けない
+                Reply(source, CommanderTitle, "<b>LINE オープンチャット</b>\n「アモアス（Among Us）MODかるわか村！ 雑談多め！」\nline.me/ti/g2/skGzwxaXbcREVKG_sCj-kLBKzBf3gJtPONSgHA\n<size=75%>LINE で名前を検索するか、上のアドレスをブラウザで開いてね。</size>");
                 break;
             case Command.Site:
                 // Among Us は https:// が付くと伏せるので、付けずに書く

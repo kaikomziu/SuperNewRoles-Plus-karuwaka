@@ -76,6 +76,8 @@ internal static class SHRGameMaster
                 p.Data.MarkDirty();
             }
             pendingExit = pending.Count > 0;
+            // 他の人の開始演出（約8秒）が終わるまで待つ。演出中に退場させると、相手の画面が暗転したまま戻らない
+            notBefore = UnityEngine.Time.unscaledTime + 12f;
         }
     }
 
@@ -84,6 +86,7 @@ internal static class SHRGameMaster
     // 開始演出が終わったら、死体なしで退場（追放扱い）させる。
     // 開始演出の終わりが取れないことがあるので、毎フレーム「演出が消えたか」を見て判断する
     private static float exitAt = -1f;
+    private static float notBefore;
 
     [HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
     public static class ExitAfterIntroPatch
@@ -95,7 +98,7 @@ internal static class SHRGameMaster
             if (client == null || !client.AmHost || client.GameState != InnerNet.InnerNetClient.GameStates.Started) { pendingExit = false; exitAt = -1f; return; }
             if (IntroCutscene.Instance != null || ShipStatus.Instance == null) { exitAt = -1f; return; }
             if (exitAt < 0f) { exitAt = UnityEngine.Time.unscaledTime + 1.5f; return; }
-            if (UnityEngine.Time.unscaledTime < exitAt) return;
+            if (UnityEngine.Time.unscaledTime < exitAt || UnityEngine.Time.unscaledTime < notBefore) return;
             pendingExit = false;
             exitAt = -1f;
             foreach (byte id in pending)
